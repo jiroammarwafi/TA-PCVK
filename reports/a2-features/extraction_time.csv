@@ -1,0 +1,4 @@
+dataset,n_samples,mean_total_ms,std_total_ms,mean_swt_ms,mean_grad_ms,mean_phog_ms,throughput_fps,total_batch_sec
+CK+,981,7.816,4.129,1.215,2.112,4.489,127.9,7.673
+JAFFE,213,7.104,1.081,1.02,1.977,4.107,140.7,1.514
+Gabungan (CK+ & JAFFE),1194,7.689,2.605,1.118,2.045,4.298,130.0,9.187

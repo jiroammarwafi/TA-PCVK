@@ -1,0 +1,42 @@
+{
+  "environment": {
+    "python": "3.14.7",
+    "os": "Windows 11",
+    "cpu": "Intel64 Family 6 Model 151 Stepping 2, GenuineIntel"
+  },
+  "benchmarks": [
+    {
+      "dataset": "CK+",
+      "n_samples": 981,
+      "mean_total_ms": 7.816,
+      "std_total_ms": 4.129,
+      "mean_swt_ms": 1.215,
+      "mean_grad_ms": 2.112,
+      "mean_phog_ms": 4.489,
+      "throughput_fps": 127.9,
+      "total_batch_sec": 7.673
+    },
+    {
+      "dataset": "JAFFE",
+      "n_samples": 213,
+      "mean_total_ms": 7.104,
+      "std_total_ms": 1.081,
+      "mean_swt_ms": 1.02,
+      "mean_grad_ms": 1.977,
+      "mean_phog_ms": 4.107,
+      "throughput_fps": 140.7,
+      "total_batch_sec": 1.514
+    },
+    {
+      "dataset": "Gabungan (CK+ & JAFFE)",
+      "n_samples": 1194,
+      "mean_total_ms": 7.689,
+      "std_total_ms": 2.605,
+      "mean_swt_ms": 1.118,
+      "mean_grad_ms": 2.045,
+      "mean_phog_ms": 4.298,
+      "throughput_fps": 130.0,
+      "total_batch_sec": 9.187
+    }
+  ]
+}
