@@ -1,0 +1,4 @@
+dataset,n_samples,latency_loop_ms,latency_vectorized_ms,fps_loop,fps_vectorized,speedup_factor,latency_reduction_pct
+CK+,981,1.253,1.154,798.4,866.3,1.09,7.8
+JAFFE,213,6.786,5.11,147.4,195.7,1.33,24.7
+Gabungan (CK+ & JAFFE),1194,2.24,1.86,446.4,537.7,1.2,17.0

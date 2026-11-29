@@ -1,0 +1,32 @@
+[
+  {
+    "dataset": "CK+",
+    "n_samples": 981,
+    "latency_loop_ms": 1.253,
+    "latency_vectorized_ms": 1.154,
+    "fps_loop": 798.4,
+    "fps_vectorized": 866.3,
+    "speedup_factor": 1.09,
+    "latency_reduction_pct": 7.8
+  },
+  {
+    "dataset": "JAFFE",
+    "n_samples": 213,
+    "latency_loop_ms": 6.786,
+    "latency_vectorized_ms": 5.11,
+    "fps_loop": 147.4,
+    "fps_vectorized": 195.7,
+    "speedup_factor": 1.33,
+    "latency_reduction_pct": 24.7
+  },
+  {
+    "dataset": "Gabungan (CK+ & JAFFE)",
+    "n_samples": 1194,
+    "latency_loop_ms": 2.24,
+    "latency_vectorized_ms": 1.86,
+    "fps_loop": 446.4,
+    "fps_vectorized": 537.7,
+    "speedup_factor": 1.2,
+    "latency_reduction_pct": 17.0
+  }
+]

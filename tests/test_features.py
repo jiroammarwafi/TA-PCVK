@@ -205,3 +205,18 @@ def test_build_noise_features_mock(tmp_path):
         assert (data["subjects"] == subj_dummy).all()
         assert float(data["variance"]) == 0.01
 
+
+def test_phog_vectorization_parity():
+    """Uji paritas numerik implementasi PHOG tervektorisasi (A2 M14)."""
+    # Verifikasi dengan cache dataset nyata
+    ck_feat_path = Path("data/a2-features/ck_features.npz")
+    ck_raw_path = Path("data/a1-preprocessing/ck_preprocessed.npz")
+    if ck_feat_path.exists() and ck_raw_path.exists():
+        with np.load(ck_raw_path) as raw, np.load(ck_feat_path) as feat:
+            sample_images = raw["X"][:5]
+            cached_vectors = feat["F"][:5]
+            extracted = extract_features(sample_images)
+            max_diff = float(np.max(np.abs(extracted - cached_vectors)))
+            assert max_diff < 1e-6, f"Paritas fitur gagal, max diff: {max_diff}"
+
+

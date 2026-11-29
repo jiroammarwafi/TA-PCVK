@@ -188,30 +188,40 @@ def phog(
     cell_h = h / max_cells
     cell_w = w / max_cells
 
-    finest_grid = np.zeros((max_cells, max_cells, K), dtype=np.float64)
+    # Optimasi Vektorisasi (A2 M14):
+    # Memetakan seluruh pixel ke sel (cell_r, cell_c) tanpa nested loops,
+    # lalu menghitung finest grid dengan bincount 1D global.
+    r_edges = np.round(np.arange(max_cells + 1) * cell_h).astype(np.int32)
+    c_edges = np.round(np.arange(max_cells + 1) * cell_w).astype(np.int32)
+
+    cell_r = np.zeros(h, dtype=np.int32)
     for i in range(max_cells):
-        r0 = int(round(i * cell_h))
-        r1 = int(round((i + 1) * cell_h))
-        for j in range(max_cells):
-            c0 = int(round(j * cell_w))
-            c1 = int(round((j + 1) * cell_w))
-            c_bins = bin_idx[r0:r1, c0:c1].ravel()
-            c_mags = magnitude[r0:r1, c0:c1].ravel()
-            finest_grid[i, j] = np.bincount(c_bins, weights=c_mags, minlength=K)
+        cell_r[r_edges[i]:r_edges[i + 1]] = i
+
+    cell_c = np.zeros(w, dtype=np.int32)
+    for j in range(max_cells):
+        cell_c[c_edges[j]:c_edges[j + 1]] = j
+
+    cell_grid = cell_r[:, None] * max_cells + cell_c[None, :]
+    global_bin = cell_grid * K + bin_idx
+
+    counts = np.bincount(
+        global_bin.ravel(),
+        weights=magnitude.ravel(),
+        minlength=max_cells * max_cells * K,
+    )
+    finest_grid = counts.reshape(max_cells, max_cells, K)
 
     level_features = []
     for l in range(L + 1):
         cells_l = 2 ** l
         step = max_cells // cells_l
-        hists_l = []
 
-        for i in range(cells_l):
-            for j in range(cells_l):
-                block = finest_grid[i * step:(i + 1) * step, j * step:(j + 1) * step]
-                cell_hist = block.sum(axis=(0, 1))
-                hists_l.append(cell_hist)
-
-        v_l = np.concatenate(hists_l).astype(np.float32)
+        if step == 1:
+            v_l = finest_grid.reshape(-1).astype(np.float32)
+        else:
+            block_sum = finest_grid.reshape(cells_l, step, cells_l, step, K).sum(axis=(1, 3))
+            v_l = block_sum.reshape(-1).astype(np.float32)
 
         if norm == "per_level":
             norm_val = np.linalg.norm(v_l)
