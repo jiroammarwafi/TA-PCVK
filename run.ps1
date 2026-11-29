@@ -1,4 +1,4 @@
-# ============================================================================
+﻿# ============================================================================
 #  Runner TA-PCVK — satu pintu untuk semua perintah umum.
 #
 #  Pemakaian:
@@ -6,6 +6,7 @@
 #    .\run.ps1 pipeline    buka notebook pipeline lengkap
 #    .\run.ps1 noise       bangun artefak citra ber-noise (A1)
 #    .\run.ps1 a2-noise    ekstraksi fitur 680-D dari citra ber-noise (A2)
+#    .\run.ps1 a2-benchmark ukur waktu ekstraksi fitur per citra (A2 M13)
 #    .\run.ps1 split       evaluasi split acak vs subject-independent (A1)
 #    .\run.ps1 identity    diagnosa kebocoran identitas subjek (A1)
 #    .\run.ps1 baseline    evaluasi baseline LDA + SVM-RBF (A3)
@@ -16,7 +17,7 @@
 # ============================================================================
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("test", "pipeline", "noise", "a2-noise", "noise-features", "split", "identity", "baseline", "lssvm", "report", "check", "clean", "help")]
+    [ValidateSet("test", "pipeline", "noise", "a2-noise", "noise-features", "a2-benchmark", "benchmark-features", "split", "identity", "baseline", "lssvm", "report", "check", "clean", "help")]
     [string]$Task = "help"
 )
 
@@ -58,6 +59,10 @@ switch ($Task) {
         Write-Host "[a2-noise] ekstraksi fitur 680-D dari citra ber-noise (A2)" -ForegroundColor Cyan
         Invoke-Py @("research\a2-feature-engineering\features.py", "--noise")
     }
+    { $_ -in "a2-benchmark", "benchmark-features" } {
+        Write-Host "[a2-benchmark] benchmark waktu ekstraksi fitur per citra (A2 M13)" -ForegroundColor Cyan
+        Invoke-Py @("scripts\benchmark_extraction_time.py")
+    }
     "split" {
         Write-Host "[split] split acak vs subject-independent (A1)" -ForegroundColor Cyan
         Invoke-Py @("research\a1-data-preprocessing\evaluate_subject_independent.py")
@@ -79,6 +84,7 @@ switch ($Task) {
         $files = @(
             "reports\a1-subject-independent\subject_independent_summary.csv",
             "reports\a1-subject-independent\identity_summary.csv",
+            "reports\a2-features\extraction_time.csv",
             "reports\a3-models\baseline_summary.csv",
             "reports\a3-models\lssvm_multiclass_summary.csv"
         )
