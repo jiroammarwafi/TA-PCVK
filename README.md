@@ -298,7 +298,7 @@ Verifikasi statistik (CK+, 981 citra):
 
 > Perhatikan: pada jurnal, angka noise **CK+ = 97,17%** dan **JAFFE = 97,59%**. Keduanya berbeda; jangan tertukar — sebagian rangkuman sering salah menulis 97,17% sebagai angka JAFFE.
 
-> Status: artefak citra ber-noise **sudah dibuat**, tetapi evaluasi akurasi pada data ber-noise **belum dijalankan** (menunggu A2 mengekstrak ulang fitur, lalu A3 mengevaluasi). Lihat `docs/hasil.md` §4.
+> Status: artefak citra ber-noise (A1), fitur 680-D ber-noise (A2), dan evaluasi ketahanan model oleh A3 (`evaluate_noise.py` → Tabel 14) **lengkap selesai** (`reports/a3-models/table14_noise_robustness.csv`). Lihat `docs/hasil.md` §4.
 
 ### Minggu 14 — Evaluasi Subject-Independent
 
