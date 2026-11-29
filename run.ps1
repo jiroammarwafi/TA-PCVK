@@ -7,6 +7,8 @@
 #    .\run.ps1 noise       bangun artefak citra ber-noise (A1)
 #    .\run.ps1 a2-noise    ekstraksi fitur 680-D dari citra ber-noise (A2)
 #    .\run.ps1 a2-benchmark ukur waktu ekstraksi fitur per citra (A2 M13)
+#    .\run.ps1 a2-ablation  studi ablasi SWT, PHOG, dan tanpa LDA (A2 M14)
+#    .\run.ps1 a2-optimize  benchmark speedup vektorisasi fitur (A2 M14)
 #    .\run.ps1 split       evaluasi split acak vs subject-independent (A1)
 #    .\run.ps1 identity    diagnosa kebocoran identitas subjek (A1)
 #    .\run.ps1 baseline    evaluasi baseline LDA + SVM-RBF (A3)
@@ -17,7 +19,7 @@
 # ============================================================================
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("test", "pipeline", "noise", "a2-noise", "noise-features", "a2-benchmark", "benchmark-features", "split", "identity", "baseline", "lssvm", "report", "check", "clean", "help")]
+    [ValidateSet("test", "pipeline", "noise", "a2-noise", "noise-features", "a2-benchmark", "benchmark-features", "a2-ablation", "ablation", "a2-optimize", "vectorization", "split", "identity", "baseline", "lssvm", "report", "check", "clean", "help")]
     [string]$Task = "help"
 )
 
@@ -63,6 +65,14 @@ switch ($Task) {
         Write-Host "[a2-benchmark] benchmark waktu ekstraksi fitur per citra (A2 M13)" -ForegroundColor Cyan
         Invoke-Py @("scripts\benchmark_extraction_time.py")
     }
+    { $_ -in "a2-ablation", "ablation" } {
+        Write-Host "[a2-ablation] studi ablasi SWT, PHOG, dan tanpa LDA (A2 M14)" -ForegroundColor Cyan
+        Invoke-Py @("research\a2-feature-engineering\ablation.py")
+    }
+    { $_ -in "a2-optimize", "vectorization" } {
+        Write-Host "[a2-optimize] benchmark speedup vektorisasi fitur (A2 M14)" -ForegroundColor Cyan
+        Invoke-Py @("scripts\benchmark_vectorization_speedup.py")
+    }
     "split" {
         Write-Host "[split] split acak vs subject-independent (A1)" -ForegroundColor Cyan
         Invoke-Py @("research\a1-data-preprocessing\evaluate_subject_independent.py")
@@ -85,6 +95,8 @@ switch ($Task) {
             "reports\a1-subject-independent\subject_independent_summary.csv",
             "reports\a1-subject-independent\identity_summary.csv",
             "reports\a2-features\extraction_time.csv",
+            "reports\a2-features\vectorization_speedup.csv",
+            "reports\a2-features\ablation_study.csv",
             "reports\a3-models\baseline_summary.csv",
             "reports\a3-models\lssvm_multiclass_summary.csv"
         )
