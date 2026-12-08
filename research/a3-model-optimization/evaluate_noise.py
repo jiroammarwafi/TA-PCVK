@@ -101,6 +101,7 @@ def evaluate_noise_robustness(
     Returns:
         dict: { noise_level -> {"accuracy": float, "sensitivity": float, "specificity": float} }
     """
+    # TAHAP 1 — Membagi Data (5-Fold Stratified Cross-Validation) untuk Uji Noise (Tabel 14)
     skf = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=RANDOM_STATE)
     rng = np.random.default_rng(RANDOM_STATE)
     num_classes = len(np.unique(y))
@@ -111,16 +112,16 @@ def evaluate_noise_robustness(
         X_train, X_test = X[train_idx], X[test_idx]
         y_train, y_test = y[train_idx], y[test_idx]
 
-        # ── Proyeksi LDA (latih pada data bersih) ──
+        # TAHAP 2 — Proyeksi LDA (680-D -> 6-D, fit HANYA pada 80% data latih bersih)
         lda = LinearDiscriminantAnalysis(solver="svd")
         X_train_lda = lda.fit_transform(X_train, y_train)
         X_test_lda = lda.transform(X_test)
 
-        # ── Standarisasi ──
+        # TAHAP 3 — Standarisasi fitur LDA (fit HANYA pada data latih bersih)
         scaler = StandardScaler()
         X_train_scaled = scaler.fit_transform(X_train_lda)
 
-        # ── Optimasi Jaya untuk mencari C* dan sigma* ──
+        # TAHAP 4 — Optimasi Hyperparameter (C*, sigma*) dengan Jaya (Inner 3-Fold CV)
         def objective(params):
             C = float(2.0 ** params[0])
             sigma = float(2.0 ** params[1])
@@ -146,11 +147,12 @@ def evaluate_noise_robustness(
         best_C = float(2.0 ** res.best_params[0])
         best_sigma = float(2.0 ** res.best_params[1])
 
-        # ── Latih model final dengan hyperparameter terbaik ──
+        # TAHAP 5 — Latih model OvO LS-SVM pada 80% data latih bersih dengan (C*, sigma*)
         clf = OneVsOneLSSVMClassifier(gamma=best_C, sigma=best_sigma, kernel="rbf")
         clf.fit(X_train_scaled, y_train)
 
-        # ── Evaluasi pada berbagai level noise ──
+        # TAHAP 6 (Tabel 14) — Uji ketahanan pada 20% data uji ber-noise dari A2
+        # Fitur 680-D ber-noise diproyeksikan pakai lda.transform() & scaler.transform() data bersih.
         for noise_lvl in noise_levels:
             if noise_lvl == 0.0:
                 X_test_eval = X_test_lda

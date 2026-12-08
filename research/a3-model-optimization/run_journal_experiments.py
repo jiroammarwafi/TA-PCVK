@@ -71,6 +71,9 @@ def run_metaheuristic_cv(
     Menjalankan 5-fold CV bersarang untuk Jaya, PSO, dan GA.
     Mencatat metrik klasifikasi, waktu latih/uji, dan kurva konvergensi rata-rata.
     """
+    # TAHAP 1 — Membagi Data (5-Fold Stratified Cross-Validation)
+    # Proporsi 7 kelas emosi dijaga seimbang di tiap lipatan (80% Train | 20% Test).
+    # Data uji 20% dipisah sejak awal agar bebas data leakage dari LDA, Scaler, dan Jaya.
     skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
     bounds = [(-5.0, 5.0), (-5.0, 5.0)]  # Rentang log2 [2^-5, 2^5] sesuai Tabel 12 jurnal
 
@@ -89,21 +92,27 @@ def run_metaheuristic_cv(
         for alg in algorithms
     }
 
+    # Loop 5 lipatan (5-Fold CV): setiap iterasi menguji 20% data yang berbeda
     for fold_idx, (tr_idx, val_idx) in enumerate(skf.split(X, y)):
-        X_tr_raw, y_tr = X[tr_idx], y[tr_idx]
-        X_val_raw, y_val = X[val_idx], y[val_idx]
+        X_tr_raw, y_tr = X[tr_idx], y[tr_idx]      # 80% Data Latih (fitur 680-D dari A2)
+        X_val_raw, y_val = X[val_idx], y[val_idx]  # 20% Data Uji   (fitur 680-D dari A2)
 
-        # 1. Reduksi dimensi LDA (fit HANYA pada train fold)
+        # TAHAP 2 — Reduksi Dimensi dengan LDA (680-D -> 6-D, rumus C - 1 = 7 - 1 = 6)
+        # Fit HANYA pada 80% data latih (mencegah data leakage); pakai solver="svd"
+        # karena stabil saat jumlah fitur (680) > jumlah sampel latih (mis. JAFFE ~170).
         lda = LinearDiscriminantAnalysis(solver="svd")
         X_tr_lda = lda.fit_transform(X_tr_raw, y_tr)
         X_val_lda = lda.transform(X_val_raw)
 
-        # 2. Standarisasi (fit HANYA pada train fold)
+        # TAHAP 3 — Standarisasi Fitur dengan StandardScaler (mean=0, std=1)
+        # Mencegah underflow kernel RBF akibat skala proyeksi LDA yang lebar (-27 s/d +38).
+        # Fit HANYA pada 80% data latih, lalu transform ke 20% data uji.
         scaler = StandardScaler()
         X_tr = scaler.fit_transform(X_tr_lda)
         X_val = scaler.transform(X_val_lda)
 
-        # 3. Inner CV untuk optimasi hyperparameter (C, sigma)
+        # TAHAP 4 — Optimasi Hyperparameter (C, sigma) dengan Jaya, PSO, dan GA
+        # Menggunakan Nested Inner 3-Fold CV di dalam 80% data latih sebagai fungsi fitness.
         inner_skf = StratifiedKFold(n_splits=3, shuffle=True, random_state=random_state + fold_idx)
 
         def make_fitness_func(X_data, y_data):
@@ -120,7 +129,7 @@ def run_metaheuristic_cv(
 
         obj_func = make_fitness_func(X_tr, y_tr)
 
-        # Jalankan Jaya, PSO, GA pada budget yang sama
+        # Jalankan Jaya (parameterless), PSO (c1=0.8, c2=0.2, w=0.8), dan GA (Pc=0.8, Pm=0.2)
         for alg_name in algorithms:
             if alg_name == "Jaya":
                 opt = JayaOptimizer(bounds=bounds, pop_size=pop_size, max_iter=max_iter, random_state=random_state + fold_idx)
@@ -132,7 +141,8 @@ def run_metaheuristic_cv(
             res = opt.optimize(obj_func)
             results[alg_name]["history_curves"].append(res.history_fitness)
 
-            # Latih model final pada train fold dengan parameter optimal
+            # TAHAP 5 & 6 — Pelatihan OvO LS-SVM (21 model biner) pakai (C*, sigma*) optimal
+            # lalu langsung diuji pada 20% data uji (majority voting + catat waktu latih/uji).
             best_C = float(2.0 ** res.best_params[0])
             best_sigma = float(2.0 ** res.best_params[1])
 
@@ -205,14 +215,18 @@ def run_competitor_classifiers_cv(
 
     results = {m: {"fold_accs": [], "train_times": [], "test_times": [], "y_trues": [], "y_preds": []} for m in models}
 
+    # TAHAP 6 (Pembanding Tabel 11) — 5-Fold CV untuk Lin LS-SVM, Poly LS-SVM, RF, dan BPNN
+    # Menggunakan pipeline yang identik: 5-Fold Split -> LDA -> StandardScaler -> Classifier
     for fold_idx, (tr_idx, val_idx) in enumerate(skf.split(X, y)):
         X_tr_raw, y_tr = X[tr_idx], y[tr_idx]
         X_val_raw, y_val = X[val_idx], y[val_idx]
 
+        # TAHAP 2 — Reduksi LDA (680-D -> 6-D, fit hanya di train fold)
         lda = LinearDiscriminantAnalysis(solver="svd")
         X_tr_lda = lda.fit_transform(X_tr_raw, y_tr)
         X_val_lda = lda.transform(X_val_raw)
 
+        # TAHAP 3 — Standarisasi fitur LDA (fit hanya di train fold)
         scaler = StandardScaler()
         X_tr = scaler.fit_transform(X_tr_lda)
         X_val = scaler.transform(X_val_lda)
@@ -375,7 +389,9 @@ def main():
         }
 
     # =========================================================
-    # REKAPITULASI TABEL SESUAI STRUKTUR JURNAL
+    # TAHAP 6 (Lanjutan) — REKAPITULASI TABEL & GRAFIK JURNAL
+    # Menghasilkan: table3_optimizer_comparison.csv, table10_execution_time.csv,
+    # table11_classifier_comparison.csv, convergence_*.png, dan confusion matrix.
     # =========================================================
 
     # 1. Tabel 3: Performance evaluation of JO, PSO, and GA with LS-SVM
