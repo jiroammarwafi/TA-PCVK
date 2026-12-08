@@ -135,13 +135,14 @@ class LSSVMClassifier(BaseEstimator, ClassifierMixin):
         self.X_train_ = X
         self.y_train_encoded_ = y_encoded
 
+        # TAHAP 5 (Inti LS-SVM Biner) — Penyusunan & Penyelesaian Sistem Linear KKT
         # 1. Hitung matriks kernel K_train (N x N)
         K = self._compute_kernel(X, X)
 
         # 2. Bentuk matriks Omega = (y * y^T) * K
         Omega = np.outer(y_encoded, y_encoded) * K
 
-        # 3. Bentuk matriks blok KKT:
+        # 3. Bentuk matriks blok KKT berukuran (N+1) x (N+1):
         # A = [ 0       y^T               ]
         #     [ y   Omega + (1/γ + jitter)I ]
         reg_diag = (1.0 / self.gamma) + self.ridge_jitter
@@ -158,7 +159,7 @@ class LSSVMClassifier(BaseEstimator, ClassifierMixin):
         B[0] = 0.0
         B[1:] = 1.0
 
-        # 4. Selesaikan sistem linear A * [b, α]^T = B
+        # 4. Selesaikan sistem persamaan linear A * [b, α]^T = B sekali jalan (tanpa QP)
         try:
             sol = np.linalg.solve(A, B)
         except np.linalg.LinAlgError:
@@ -271,6 +272,8 @@ class OneVsOneLSSVMClassifier(BaseEstimator, ClassifierMixin):
         if n_classes < 2:
             raise ValueError(f"Dibutuhkan minimal 2 kelas, ditemukan {n_classes}")
 
+        # TAHAP 5 (Multikelas One-vs-One) — Membangun K*(K-1)/2 = 21 model LS-SVM biner
+        # untuk 7 kelas emosi (setiap pasang emosi dilatih 1 classifier biner).
         self.classifiers_: Dict[Tuple[Any, Any], LSSVMClassifier] = {}
         self.pairs_: List[Tuple[Any, Any]] = list(combinations(self.classes_, 2))
 
@@ -331,6 +334,8 @@ class OneVsOneLSSVMClassifier(BaseEstimator, ClassifierMixin):
         """
         Memprediksi kelas dengan majority voting dan tie-breaking confidence margin.
         """
+        # TAHAP 6 (Prediksi Multikelas) — Majority Voting (Max-Wins) dari 21 classifier biner;
+        # jika terjadi seri (tie), pemenang dipilih berdasarkan akumulasi skor margin (scores).
         votes, scores = self.decision_function(X)
         M = X.shape[0]
         predictions = []
