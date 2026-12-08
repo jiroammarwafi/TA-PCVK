@@ -43,15 +43,16 @@ def train_and_export_model(
     y = data["y"]
     class_names = [str(c) for c in data["class_names"]]
 
-    # 1. Proyeksi LDA
+    # TAHAP 7 — Pelatihan Model Final (100% dataset) & Ekspor ke .npz untuk Web A4
+    # 1. Proyeksi LDA (680-D -> 6-D)
     lda = LinearDiscriminantAnalysis(solver="svd")
     X_lda = lda.fit_transform(X, y)
 
-    # 2. Standarisasi Fitur LDA
+    # 2. Standarisasi Fitur LDA (mean=0, std=1)
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(X_lda)
 
-    # 3. Classifier OvO LS-SVM
+    # 3. Classifier OvO LS-SVM (21 sub-model biner untuk 7 kelas)
     clf = OneVsOneLSSVMClassifier(gamma=gamma, sigma=sigma, kernel="rbf")
     clf.fit(X_scaled, y)
 
