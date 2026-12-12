@@ -57,6 +57,7 @@ Struktur dipisah **per divisi**: kode `.py` di `research/a{1,2,3}-*/`, seluruh
 │       ├── 01-a1-preprocessing.ipynb        # [A1] praproses dataset
 │       ├── 02-a2-feature-extraction.ipynb   # [A2] ekstraksi fitur
 │       ├── 03-a3-baseline-dan-lssvm-biner.ipynb   # [A3] Minggu 12
+│       ├── 03a-a3-lda-projection-display.py       # [A3] nilai 680-D → 6-D (LDA)
 │       ├── 04-a3-multiclass-lssvm-ovo.ipynb       # [A3] Minggu 13
 │       └── 05-a1-noise-dan-subject-independent.ipynb  # [A1] Minggu 14
 │
@@ -78,13 +79,16 @@ Struktur dipisah **per divisi**: kode `.py` di `research/a{1,2,3}-*/`, seluruh
 │   ├── metodologi.md          # praproses, fitur, LS-SVM, protokol evaluasi
 │   ├── hasil.md               # ringkasan semua angka + interpretasi
 │   ├── bab3-dataset-dan-praproses.md  # draft Bab 3 (dataset & praproses)
+│   ├── panduan-membaca-output-lda.md  # cara membaca output proyeksi LDA (A3)
 │   └── referensi/             # PDF jurnal
 │
-├── tests/                     # 50 item test (49 lulus, 1 modul di-skip)
+├── tests/                     # 64 item test (63 lulus, 1 modul di-skip)
 │   ├── test_features.py          # [A2]
 │   ├── test_baseline.py          # [A3]
 │   ├── test_lssvm.py             # [A3]
+│   ├── test_lda_display.py       # [A3] paritas proyeksi LDA vs model web
 │   ├── test_noise.py             # [A1]
+│   ├── test_preprocessing.py     # [A1]
 │   ├── test_subject_independent.py  # [A1]
 │   └── test_identity_diagnostic.py  # [A1]
 │
@@ -152,6 +156,7 @@ Satu pintu untuk semua perintah umum:
 .\run.ps1 identity    # diagnosa kebocoran identitas subjek (A1)
 .\run.ps1 baseline    # evaluasi baseline LDA + SVM-RBF (A3)
 .\run.ps1 lssvm       # evaluasi LS-SVM OvO + grid search (A3)
+.\run.ps1 lda         # tampilkan transformasi 680-D -> 6-D oleh LDA (A3)
 .\run.ps1 report      # tampilkan semua tabel hasil
 .\run.ps1 check       # diagnosa DLL yang diblokir Application Control
 .\run.ps1 clean       # hapus sisa duplikat setelah restrukturisasi
@@ -168,6 +173,7 @@ eksekusi:
 | `01-a1-preprocessing.ipynb` | praproses dataset → `*_preprocessed.npz` |
 | `02-a2-feature-extraction.ipynb` | SWT + PHOG → `*_features.npz` |
 | `03-a3-baseline-dan-lssvm-biner.ipynb` | baseline LDA+SVM-RBF & LS-SVM biner |
+| `03a-a3-lda-projection-display.py` | nilai sebelum/sesudah LDA (680-D → 6-D), verifikasi aritmetika, scatter |
 | `04-a3-multiclass-lssvm-ovo.ipynb` | analisis hasil LS-SVM OvO |
 | `05-a1-noise-dan-subject-independent.ipynb` | noise Gaussian & split per-subjek |
 
@@ -517,6 +523,42 @@ Artefak hasil Minggu 13:
 # Jalankan evaluasi 5-fold CV LS-SVM OvO Grid Search pada CK+ dan JAFFE
 python research/a3-model-optimization/evaluate_lssvm.py
 ```
+
+### Menampilkan Data yang Masuk LDA (680-D → 6-D)
+
+LDA tidak menyimpan "data hasil" sebagai berkas — ia menyimpan matriks
+proyeksi. Untuk melihat angka sebelum dan sesudahnya secara langsung:
+
+```powershell
+.\run.ps1 lda
+# atau
+python research/pipeline/03a-a3-lda-projection-display.py
+```
+
+Skrip mencetak 8 bagian:
+
+| Bagian | Isi |
+|---|---|
+| 0 | Data yang masuk LDA: `F` (981/213, 680) `float32` + distribusi label |
+| 1 | Nilai **awal**: vektor 680-D per sampel (default 1 sampel tiap kelas), dirinci per level PHOG |
+| 2 | Parameter LDA: `scalings_` 680×6, `xbar_`, EVR, priors |
+| 3 | Nilai **akhir**: 680-D → 6-D + verifikasi `(F − xbar) @ scalings` manual + tabel 7 kelas |
+| 4 | Seluruh dataset di ruang LDA: 981 baris × 6 kolom + rata-rata per kelas |
+| 5 | Fisher ratio & silhouette 680-D vs 6-D (bukti keterpisahan) |
+| 6 | LDA per-fold pada 5-fold CV (hanya fold latih, cegah kebocoran) |
+| 7 | Paritas dengan `app/model.npz` (toleransi 1e-6) |
+
+Pilihan sampel:
+
+```powershell
+.\run.ps1 lda                                        # default: 1 sampel tiap kelas
+python research/pipeline/03a-a3-lda-projection-display.py --samples 0 500   # manual
+python research/pipeline/03a-a3-lda-projection-display.py --samples all     # semua
+```
+
+PNG pendamping: `reports/a3-models/figures/lda_scatter_ck.png`,
+`lda_scatter_jaffe.png`, `lda_ld1_histogram.png`.
+Panduan membaca: `docs/panduan-membaca-output-lda.md`.
 
 ## Konvensi Kontribusi (Tim)
 

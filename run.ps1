@@ -13,13 +13,14 @@
 #    .\run.ps1 identity    diagnosa kebocoran identitas subjek (A1)
 #    .\run.ps1 baseline    evaluasi baseline LDA + SVM-RBF (A3)
 #    .\run.ps1 lssvm       evaluasi LS-SVM OvO + grid search (A3)
+#    .\run.ps1 lda         tampilkan transformasi 680-D -> 6-D oleh LDA (A3)
 #    .\run.ps1 report      tampilkan semua tabel hasil
 #    .\run.ps1 check       diagnosa lingkungan (DLL yang diblokir)
 #    .\run.ps1 clean       hapus sisa duplikat setelah restrukturisasi
 # ============================================================================
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("test", "pipeline", "noise", "a2-noise", "noise-features", "a2-benchmark", "benchmark-features", "a2-ablation", "ablation", "a2-optimize", "vectorization", "split", "identity", "baseline", "lssvm", "report", "check", "clean", "help")]
+    [ValidateSet("test", "pipeline", "noise", "a2-noise", "noise-features", "a2-benchmark", "benchmark-features", "a2-ablation", "ablation", "a2-optimize", "vectorization", "split", "identity", "baseline", "lssvm", "lda", "report", "check", "clean", "help")]
     [string]$Task = "help"
 )
 
@@ -88,6 +89,10 @@ switch ($Task) {
     "lssvm" {
         Write-Host "[lssvm] LS-SVM OvO + grid search (A3)" -ForegroundColor Cyan
         Invoke-Py @("research\a3-model-optimization\evaluate_lssvm.py")
+    }
+    "lda" {
+        Write-Host "[lda] transformasi 680-D -> 6-D oleh LDA (A3)" -ForegroundColor Cyan
+        Invoke-Py @("research\pipeline\03a-a3-lda-projection-display.py")
     }
     "report" {
         Write-Host "[report] tabel hasil" -ForegroundColor Cyan

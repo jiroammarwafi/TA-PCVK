@@ -61,14 +61,45 @@ F = K · Σ(l=0..L) 4^l = 8 · 85 = 680
 LDA memproyeksikan 680-D ke `C−1` komponen yang memaksimalkan rasio
 scatter antar-kelas terhadap scatter dalam-kelas.
 
-| Dataset | Kelas | Komponen LDA |
-|---|---|---|
-| CK+ | 7 | 6 |
-| JAFFE | 7 | 6 |
+**Input LDA** adalah vektor fitur hybrid hasil A2, `data/a2-features/*_features.npz`
+kunci `F` — **bukan citra**:
+
+| Dataset | Shape input `F` | Shape output LDA | Komponen |
+|---|---|---|---|
+| CK+ | (981, 680) `float32` | (981, 6) | 6 = `C−1` |
+| JAFFE | (213, 680) `float32` | (213, 6) | 6 = `C−1` |
+
+LDA tidak menyimpan data hasil sebagai berkas; yang tersimpan adalah
+**matriks proyeksi** `scalings_` (680×6) dan rata-rata `xbar_` (680,).
+Proyeksi dihitung dengan `Z = (F − xbar) @ scalings`.
 
 **Catatan penting:** LDA di-fit **di dalam fold latih** (bukan pada seluruh
 data). Ini mencegah kebocoran informasi dari data uji. Akibatnya angka kita
-lebih rendah dari jurnal, yang tampaknya memakai LDA global.
+lebih rendah dari jurnal, yang tampaknya memakai LDA global. Model final yang
+diekspor ke web (`app/model.npz`) dilatih pada 100% data — dua konteks ini
+sengaja dibedakan.
+
+> **Nilai angka sebelum & sesudah LDA dapat diperiksa langsung:**
+> `research/pipeline/03a-a3-lda-projection-display.py`
+> (atau `.\run.ps1 lda`). Skrip mencetak vektor 680-D, matriks proyeksi,
+> hasil 6-D dengan verifikasi aritmetika manual, rata-rata per kelas, serta
+> Fisher ratio & silhouette 680-D vs 6-D. Panduan membaca:
+> `docs/panduan-membaca-output-lda.md`.
+
+### 3.1 Ukuran keterpisahan
+
+Karena `n_components = C−1 = 6` menghabiskan semua komponen yang mungkin,
+`explained_variance_ratio_` selalu berjumlah 100% sehingga tidak informatif.
+Dua ukuran berikut dipakai sebagai gantinya:
+
+| Dataset | Fisher 680-D | Fisher 6-D | Silhouette 680-D | Silhouette 6-D |
+|---|---|---|---|---|
+| CK+ | 0,2069 | **150,0091** | +0,0569 | **+0,9136** |
+| JAFFE | 0,1730 | **8,2620** | +0,0070 | **+0,6269** |
+
+LDA menaikkan keterpisahan kelas secara drastis, sehingga reduksi 680→6
+komponen tidak membuang informasi pemisah utama.
+
 
 ## 4. Klasifikasi (A3)
 
