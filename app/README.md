@@ -32,3 +32,18 @@ app/
 - Belum ada Docker pada tahap ini.
 - Agar web dan penelitian tidak tercampur, A4 **tidak** menaruh kode di
   `research/`; cukup mengimpor modul dari sana bila perlu.
+
+## Kelas yang didukung aplikasi
+
+`app/model.npz` adalah model **CK+ 7 kelas**: anger, contempt, disgust, fear,
+happy, sadness, surprise. **Tidak ada kelas `neutral`**, karena salinan dataset
+CK+ di repo ini tidak memuat folder `neutral` (jurnal Kar et al. 2021 memakai
+123 citra netral CK+ pada Tabel 2, sehingga di jurnal CK+ berjumlah 8 kelas).
+
+Konsekuensinya, UI **hanya menampilkan bar emosi untuk kelas yang benar-benar
+dikeluarkan model** (`orderLabels()` di `app/static/js/app.js` membaca kunci
+`probabilities` dari respons server). Tidak ada nilai default karangan. Bila
+kelak model 8 kelas tersedia, bar "Netral" muncul otomatis tanpa mengubah JS.
+
+Wajah netral saat ini akan dipetakan ke salah satu dari 7 kelas tersebut; hal ini
+dicatat sebagai deviasi terhadap jurnal, bukan sebagai bug.

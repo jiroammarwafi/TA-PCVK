@@ -22,6 +22,12 @@ spec = importlib.util.spec_from_file_location("features_module", str(feat_path))
 features_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(features_module)
 
+# Import modul deteksi wajah Viola-Jones (A1) - dipakai bersama oleh pipeline & web
+fd_path = BASE_DIR / "research" / "a1-data-preprocessing" / "face_detect.py"
+fd_spec = importlib.util.spec_from_file_location("face_detect", str(fd_path))
+face_detect = importlib.util.module_from_spec(fd_spec)
+fd_spec.loader.exec_module(face_detect)
+
 # Import engine inferensi A3
 from app.inference import FERInferenceEngine
 from app.recommendations import get_recommendations_for_mood, get_mood_meta, MOOD_METADATA
@@ -40,37 +46,32 @@ inference_engine = FERInferenceEngine(MODEL_PATH)
 print(f"[Selaras] Model siap! Kelas: {inference_engine.class_names}")
 
 
-def crop_and_preprocess_face(image_bgr: np.ndarray) -> np.ndarray:
+def crop_and_preprocess_face(image_bgr: np.ndarray):
     """
-    Praproses citra webcam agar mendekati format dataset CK+/JAFFE:
+    Praproses citra webcam mengikuti jurnal Kar et al. (2021) bagian 4.1:
     1. Konversi ke Grayscale.
-    2. Crop terpusat fokus ke area wajah (sesuai posisi oval guide).
+    2. Deteksi wajah Viola-Jones pada resolusi kerja minimal 128x128, lalu
+       crop persegi tanpa margin.
     3. Resize ke 128x128.
-    4. Histogram Equalization (sesuai paper Kar et al. 2021).
+    4. Histogram Equalization.
+
+    Implementasinya **tidak ditulis ulang di sini**: fungsi ini hanya
+    meneruskan ke `face_detect.preprocess_image()`, fungsi yang sama yang
+    membangun artefak A1 di notebook `01-a1-preprocessing`. Dengan begitu
+    citra yang dilihat model saat latih dan saat inferensi identik.
+
+    Returns:
+        (citra_128x128, info) dengan info berisi 'face_detected' dan jumlah
+        wajah yang terdeteksi. Bila tidak ada wajah, citra jatuh ke fallback
+        (frame utuh) dan 'face_detected' bernilai False.
     """
-    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
-    h, w = gray.shape
-
-    # Pada tampilan webcam web, wajah berada di area tengah dengan bounding box ~45-50% frame
-    # Melakukan crop fokus ke area wajah (tengah agak ke atas)
-    face_size = int(min(h, w) * 0.60)
-    center_x = w // 2
-    center_y = int(h * 0.48)  # Sedikit di atas titik tengah vertikal
-
-    start_x = max(0, center_x - face_size // 2)
-    start_y = max(0, center_y - face_size // 2)
-    end_x = min(w, start_x + face_size)
-    end_y = min(h, start_y + face_size)
-
-    face_crop = gray[start_y:end_y, start_x:end_x]
-
-    # Resize ke ukuran standar model (128x128)
-    resized = cv2.resize(face_crop, (128, 128), interpolation=cv2.INTER_AREA)
-
-    # Histogram Equalization untuk normalisasi kontras & pencahayaan sesuai jurnal
-    equalized = cv2.equalizeHist(resized)
-
-    return equalized
+    preprocessed, info = face_detect.preprocess_image(
+        image_bgr, size=128, return_info=True
+    )
+    return preprocessed, {
+        "face_detected": info["face_detected"],
+        "n_faces": info["n_faces"],
+    }
 
 
 class SelarasHandler(BaseHTTPRequestHandler):
@@ -151,8 +152,20 @@ class SelarasHandler(BaseHTTPRequestHandler):
                     self.send_error(400, "Gagal membaca format citra")
                     return
 
-                # Praproses wajah ke 128x128
-                preprocessed = crop_and_preprocess_face(img)
+                # Praproses: Viola-Jones (deteksi + crop) -> resize 128 -> equalize
+                preprocessed, pre_info = crop_and_preprocess_face(img)
+
+                if not pre_info["face_detected"]:
+                    self.send_json(
+                        {
+                            "error": "Wajah tidak terdeteksi. Posisikan wajah di dalam "
+                                     "oval panduan dengan pencahayaan yang cukup, lalu "
+                                     "coba lagi.",
+                            "face_detected": False,
+                        },
+                        status=400,
+                    )
+                    return
 
                 # Ekstraksi fitur 680-D (SWT Haar Level-1 + PHOG)
                 feat = features_module.extract_features(preprocessed)
@@ -170,6 +183,7 @@ class SelarasHandler(BaseHTTPRequestHandler):
                     "prediction_label": pred_label,
                     "confidence": round(pred_result["confidence"], 2),
                     "probabilities": {k: round(v, 2) for k, v in pred_result["probabilities"].items()},
+                    "face_detected": True,
                     "meta": meta,
                     "recommendations": recs
                 }
@@ -206,6 +220,12 @@ class SelarasHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(content)))
+            # Cegah browser menyajikan versi lama dari cache selama pengembangan:
+            # tanpa header ini, perubahan app.js / style.css tidak terlihat
+            # sampai pengguna melakukan hard refresh.
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
             self.end_headers()
             self.wfile.write(content)
         except Exception as e:

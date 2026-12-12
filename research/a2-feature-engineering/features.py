@@ -19,7 +19,6 @@ dipakai, modul otomatis memakai implementasi SWT Haar murni numpy yang
 setara (selisih < 1e-12 terhadap pywt.swt2).
 """
 
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 import argparse

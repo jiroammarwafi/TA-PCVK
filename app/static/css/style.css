@@ -194,6 +194,101 @@ body {
   object-fit: cover;
 }
 
+/* Canvas preview menggantikan <video> agar frame tampil apa adanya.
+   Browser (mis. Chrome) me-mirror preview kamera depan pada elemen <video>,
+   tetapi piksel hasil drawImage() tidak ikut ter-mirror.
+   Jangan menaruh `transform` di sini: selektor ID akan mengalahkan aturan
+   `.mirrored` di bawah dan membuat tombol cermin tidak berefek. */
+#webcam-preview {
+  display: block;
+}
+
+/* Mode cermin: dipakai oleh tombol "Cermin" dan ?mirror=1.
+   Selektor ID+class dipakai agar specificity-nya (1,1,0) lebih tinggi
+   daripada aturan ID tunggal di atas. */
+#webcam-preview.mirrored {
+  transform: scaleX(-1);
+}
+
+/* Tombol ganti mode cermin, menempel di bawah preview kamera */
+.btn-mirror {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #ffffff;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-mirror:hover {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.btn-mirror:active {
+  transform: translateX(-50%) scale(0.97);
+}
+
+.btn-mirror.active {
+  background: rgba(22, 101, 52, 0.85);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+/* Tombol kembali ke kamera: muncul hanya saat ada foto unggahan.
+   Ditempatkan di kanan atas agar tidak bertabrakan dengan tombol Cermin. */
+.btn-reset-photo {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #ffffff;
+  background: rgba(185, 28, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background-color 0.15s ease;
+}
+
+.btn-reset-photo:hover {
+  background: rgba(185, 28, 28, 0.95);
+}
+
+.btn-reset-photo:active {
+  transform: translateX(-50%) scale(0.97);
+}
+
+/* Saat mode foto aktif, panduan oval kamera disembunyikan karena tidak relevan */
+.camera-preview-wrapper.has-upload .face-oval-guide {
+  display: none;
+}
+
+/* Mode cermin tidak berlaku untuk foto unggahan */
+.camera-preview-wrapper.has-upload #webcam-preview.mirrored {
+  transform: none;
+}
+
 .camera-badge-left {
   position: absolute;
   top: 14px;

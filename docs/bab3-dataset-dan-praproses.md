@@ -201,7 +201,7 @@ yang berlebihan.
 | Tahap | Jurnal | Penelitian ini | Alasan |
 |---|---|---|---|
 | Normalisasi kontras | saturasi 1% piksel atas dan bawah (*contrast stretching*) | histogram equalization | keduanya menormalkan iluminasi; equalization tidak bergantung pada persentil per citra sehingga artefak lebih stabil |
-| Deteksi wajah | Viola–Jones lalu *crop* | tidak dilakukan, langsung resize | kedua dataset sudah berupa citra wajah ter-*crop*; `cv2.CascadeClassifier` juga dihapus pada OpenCV 5 |
+| Deteksi wajah | Viola-Jones lalu *crop* | Viola-Jones lalu *crop* (`research/a1-data-preprocessing/face_detect.py`) | mengikuti jurnal §4.1; deteksi dijalankan pada resolusi kerja 128×128 dengan *fallback* citra utuh bila wajah tidak terdeteksi |
 | Jumlah citra CK+ | 450 citra, 8 kelas | 981 citra, 7 kelas | menyesuaikan versi dataset yang tersedia |
 
 **Konsekuensi:** angka akurasi penelitian ini **tidak dapat dibandingkan

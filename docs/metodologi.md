@@ -5,14 +5,24 @@
 | Langkah | Parameter | Catatan |
 |---|---|---|
 | Grayscale | konversi OpenCV BGR→GRAY | ekspresi terletak pada geometri/intensitas, bukan warna |
+| Deteksi & crop wajah | Viola–Jones (`haarcascade_frontalface_default`), crop persegi tanpa margin | mengikuti jurnal §4.1; deteksi pada resolusi kerja 128×128, *fallback* citra utuh bila wajah tidak terdeteksi |
 | Resize | 128×128, `INTER_AREA` (downscale), `INTER_CUBIC` (upscale CK+ 48→128) | syarat vektor PHOG berukuran tetap |
 | Histogram equalization | `cv2.equalizeHist` | normalisasi iluminasi/kontras |
 
-**Deviasi terhadap jurnal:** jurnal memakai *contrast stretching* 1% + deteksi
-wajah Viola–Jones. Implementasi ini memakai histogram equalization dan tanpa
-deteksi wajah (kedua dataset sudah ter-crop; `cv2.CascadeClassifier` juga
-dihapus pada OpenCV 5). Konsekuensinya angka tidak dapat dibandingkan langsung
-dengan jurnal.
+**Catatan versi:** OpenCV 5 menghapus `cv2.CascadeClassifier` beserta berkas XML
+Haar-nya, sehingga proyek ini memakai `opencv-python==4.14.0.94`.
+
+**Satu sumber implementasi:** seluruh langkah di atas hidup di
+`research/a1-data-preprocessing/face_detect.py` (`preprocess_image()`).
+Notebook A1 dan aplikasi web (`app/main.py`) memanggil fungsi yang sama, bukan
+menyalin logikanya. Deteksi wajah dijalankan pada resolusi kerja minimal
+128×128 (CK+ asli 48×48), sehingga citra yang dilihat model saat latih dan saat
+inferensi identik — diverifikasi oleh `tests/test_preprocessing.py`.
+
+**Deviasi terhadap jurnal:** jurnal memakai *contrast stretching* 1% piksel
+atas/bawah, sedangkan implementasi ini memakai histogram equalization. Tahap
+deteksi wajah Viola–Jones **diterapkan** pada kedua sisi (A1 dan aplikasi web).
+Konsekuensinya angka tidak dapat dibandingkan langsung dengan jurnal.
 
 ## 2. Ekstraksi fitur (A2)
 

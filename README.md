@@ -214,9 +214,10 @@ Pemetaan label:
 ### Ringkasan Praproses (mengikuti jurnal)
 
 1. **Grayscale** — informasi ekspresi terletak pada geometri/intensitas wajah; SWT & PHOG bekerja pada citra satu kanal.
-2. **Resize 128×128** dengan interpolasi adaptif (`INTER_AREA` untuk downscaling, `INTER_CUBIC` untuk upscaling CK+ 48×48) — syarat vektor fitur PHOG berukuran tetap.
-3. **Histogram equalization** — normalisasi iluminasi/kontras agar fitur robust terhadap variasi pencahayaan.
-4. **Tanpa split train/test di A1** — jurnal memakai *5-fold stratified cross-validation*; pembagian fold dilakukan di tahap eksperimen A3 (`sklearn.model_selection.StratifiedKFold`).
+2. **Deteksi & crop wajah Viola-Jones** — area wajah dideteksi lalu dipotong persegi, mengikuti jurnal bagian 4.1. Deteksi dijalankan pada resolusi kerja 128×128 dengan *fallback* citra utuh bila wajah tidak terdeteksi.
+3. **Resize 128×128** dengan interpolasi adaptif (`INTER_AREA` untuk downscaling, `INTER_CUBIC` untuk upscaling CK+ 48×48) — syarat vektor fitur PHOG berukuran tetap.
+4. **Histogram equalization** — normalisasi iluminasi/kontras agar fitur robust terhadap variasi pencahayaan.
+5. **Tanpa split train/test di A1** — jurnal memakai *5-fold stratified cross-validation*; pembagian fold dilakukan di tahap eksperimen A3 (`sklearn.model_selection.StratifiedKFold`).
 
 ### Catatan Deviasi terhadap Jurnal
 
@@ -225,7 +226,7 @@ Praproses di atas **tidak identik** dengan jurnal bagian 4.1. Perbedaan yang dis
 | Tahap | Jurnal | Implementasi ini | Alasan |
 |---|---|---|---|
 | Normalisasi kontras | Saturasi 1% piksel atas & bawah (*contrast stretching*) | Histogram equalization | Keduanya menormalkan iluminasi; equalization dipilih agar artefak A1 sudah stabil dan tidak bergantung pada persentil per citra |
-| Deteksi wajah | Viola–Jones, lalu crop | Tidak ada (langsung resize) | Kedua dataset sudah berupa citra wajah ter-crop; `cv2.CascadeClassifier` juga dihapus pada OpenCV 5 |
+| Deteksi wajah | Viola-Jones, lalu crop | Viola-Jones, lalu crop (`research/a1-data-preprocessing/face_detect.py`) | mengikuti jurnal §4.1; OpenCV 5 menghapus `CascadeClassifier`, sehingga `opencv-python` dipin ke 4.14.0.94 |
 
 Konsekuensinya, **angka akurasi kita tidak dapat dibandingkan langsung dengan jurnal** — dan memang tidak diniatkan demikian. Jurnal hanya dipakai sebagai rujukan metode.
 
@@ -241,7 +242,9 @@ Nilai fitur 680-D **tidak sepenuhnya bebas dari versi library**:
 Akibatnya menghitung ulang fitur dengan versi OpenCV berbeda dapat menggeser
 akurasi sekitar **0,2–1 poin persen**. Karena itu:
 
-- `requirements.txt` mem-pin `opencv-python==5.0.0.93` agar hasil reprodusibel.
+- `requirements.txt` mem-pin `opencv-python==4.14.0.94` agar hasil reprodusibel.
+  Versi 4.x dipakai karena OpenCV 5 menghapus `cv2.CascadeClassifier` dan
+  berkas XML Haar yang dibutuhkan deteksi wajah Viola-Jones.
 - Notebook `02-a2-feature-extraction` **tidak menimpa** artefak `.npz` secara
   default (`REGENERATE_FEATURES = False`). Artefak yang di-commit adalah acuan
   angka pada laporan.

@@ -1,0 +1,15 @@
+pemeriksaan,berkas_atau_data,nilai
+sidik jari,app/model.npz (DIPAKAI WEB),"372749 byte, sha256=47bd91c740786876"
+sidik jari,model_ck.npz,"372749 byte, sha256=47bd91c740786876"
+sidik jari,model_jaffe.npz,"126502 byte, sha256=da456b28d43f6ea2"
+daftar kelas,app/model.npz (DIPAKAI WEB),"anger, contempt, disgust, fear, happy, sadness, surprise"
+daftar kelas,model_ck.npz,"anger, contempt, disgust, fear, happy, sadness, surprise"
+daftar kelas,model_jaffe.npz,"anger, disgust, fear, happy, neutral, sadness, surprise"
+lda_xbar vs rata-rata,CK+,5.551115e-17
+lda_xbar vs rata-rata,JAFFE,1.180331e-01
+scaler_scale vs std LDA,CK+,0.000000e+00
+scaler_scale vs std LDA,JAFFE,9.365187e+00
+asal support vector,CK+,315/315
+asal support vector,JAFFE,0/315
+identitas berkas,model_ck.npz,SAMA PERSIS
+identitas berkas,model_jaffe.npz,BERBEDA

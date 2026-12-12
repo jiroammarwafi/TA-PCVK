@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Selaras — Kenali mood-mu lewat ekspresi wajah</title>
-  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/css/style.css?v=20261208b">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
@@ -64,15 +64,46 @@
             <div class="camera-preview-wrapper" id="camera-wrapper">
               <!-- Live Video Feed -->
               <video id="webcam" class="camera-video" autoplay playsinline muted></video>
+              <!-- Preview canvas: frame ditampilkan apa adanya (tanpa mirror) -->
+              <canvas id="webcam-preview" class="camera-video" style="display: none;"></canvas>
               <!-- Snapshot Canvas (Hidden) -->
               <canvas id="snapshot-canvas" style="display: none;"></canvas>
               <!-- Fallback / Static Sample Image Preview -->
               <img id="sample-preview" class="camera-img" style="display: none;" alt="Preview Wajah">
 
+              <!-- Pratinjau foto yang diunggah pengguna -->
+              <img id="upload-preview" class="camera-img" style="display: none;" alt="Foto terpilih">
+
               <!-- Face Guide Oval -->
               <div class="face-oval-guide">
                 <span>Posisi Wajah Sejajar</span>
               </div>
+
+              <!-- Tombol ganti mode cermin (overlay) -->
+              <button class="btn-mirror" id="btn-mirror" type="button"
+                      onclick="toggleMirror()" title="Balik tampilan kamera kiri-kanan">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3v18"></path>
+                  <path d="M8 7L3 12l5 5"></path>
+                  <path d="M16 7l5 5-5 5"></path>
+                </svg>
+                <span id="btn-mirror-text">Cermin: Mati</span>
+              </button>
+
+              <!-- Tombol kembali ke kamera (hanya tampil saat ada foto terpilih) -->
+              <button class="btn-reset-photo" id="btn-reset-photo" type="button"
+                      onclick="clearUploadedImage()" style="display: none;"
+                      title="Hapus foto dan nyalakan kamera lagi">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                  <circle cx="12" cy="13" r="4"></circle>
+                </svg>
+                <span>Kembali ke Kamera</span>
+              </button>
             </div>
 
             <div class="camera-actions">
@@ -86,6 +117,18 @@
 
               <button class="btn-secondary" onclick="loadExampleResult()">
                 Lihat Contoh Hasil
+              </button>
+
+              <!-- Unggah foto dari perangkat (alternatif bila kamera tidak tersedia) -->
+              <input type="file" id="file-input" accept="image/*" hidden
+                     onchange="handleImageSelected(event)">
+              <button class="btn-secondary" id="btn-upload" type="button" onclick="pickImage()">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px; vertical-align: -2px;">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                Unggah Foto
               </button>
 
               <div class="privacy-badge">
@@ -296,6 +339,6 @@
     <div style="font-size: 12px; color: #64748b;">Mengekstrak SWT-PHOG dan klasifikasi LS-SVM</div>
   </div>
 
-  <script src="/static/js/app.js"></script>
+  <script src="/static/js/app.js?v=20261208b"></script>
 </body>
 </html>

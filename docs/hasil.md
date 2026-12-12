@@ -14,8 +14,8 @@ Perintah: `.\run.ps1 baseline`
 
 | Dataset | Sampel | Fitur | Akurasi (%) | Std (%) | Macro Sen (%) | Macro Spe (%) |
 |---|---|---|---|---|---|---|
-| CK+ | 981 | 680 | **97,66** | 1,00 | 97,49 | 99,59 |
-| JAFFE | 213 | 680 | **81,27** | 8,37 | 81,15 | 96,87 |
+| CK+ | 981 | 680 | **96,02** | 1,27 | 95,66 | 99,34 |
+| JAFFE | 213 | 680 | **84,54** | 8,01 | 84,49 | 97,42 |
 
 ## 2. LS-SVM One-vs-One + grid search
 
@@ -24,8 +24,8 @@ Perintah: `.\run.ps1 lssvm`
 
 | Dataset | Model | Akurasi (%) | Std (%) | Macro Sen (%) | Macro Spe (%) |
 |---|---|---|---|---|---|
-| CK+ | LDA + OvO LS-SVM | **96,64** | 0,94 | 97,02 | 99,44 |
-| JAFFE | LDA + OvO LS-SVM | **79,36** | 7,52 | 79,28 | 96,56 |
+| CK+ | LDA + OvO LS-SVM | **94,80** | 0,67 | 95,55 | 99,16 |
+| JAFFE | LDA + OvO LS-SVM | **84,98** | 5,41 | 84,90 | 97,49 |
 
 Parameter terbaik per fold (CK+): seluruh fold memilih γ=1,0 dan σ=5,0 dengan
 akurasi CV internal 100% — indikasi ruang grid terlalu sempit dan/atau CV
