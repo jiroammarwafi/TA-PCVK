@@ -35,13 +35,21 @@ app/
 
 ## Kelas yang didukung aplikasi
 
-`app/model.npz` adalah model **gabungan CK+ + JAFFE (8 kelas, 1.194 citra)**:
-`anger`, `contempt`, `disgust`, `fear`, `happy`, `neutral`, `sadness`, `surprise`.
-Model dilatih menggunakan **Regularized LDA (`solver="eigen", shrinkage="auto"`, 7 komponen)**
-untuk mencegah *overfitting* pada wajah baru, diikuti `StandardScaler` dan
-**One-vs-One LS-SVM (28 sub-model biner)** dengan hyperparameter $(C^*, \sigma^*)$
-yang dioptimasi oleh **Algoritma Jaya** pada validasi *subject-independent*.
+`app/model.npz` adalah model **CK+ 7 kelas** (981 citra): `anger`, `contempt`,
+`disgust`, `fear`, `happy`, `sadness`, `surprise`. **Tidak ada kelas `neutral`**,
+karena salinan dataset CK+ di repo ini tidak memuat folder `neutral` (jurnal
+Kar et al. 2021 memakai 123 citra netral CK+ pada Tabel 2, sehingga di jurnal
+CK+ berjumlah 8 kelas).
 
-Konsekuensinya, UI menampilkan bar emosi untuk seluruh 8 kelas secara otomatis
-(`orderLabels()` di `app/static/js/app.js` membaca kunci `probabilities` dari respons server),
-termasuk kelas **`neutral`** (dari JAFFE) dan **`contempt`** (dari CK+).
+Model dilatih menggunakan **Regularized LDA (`solver="eigen", shrinkage="auto"`,
+6 komponen)** untuk mencegah *overfitting* bobot proyeksi pada wajah baru, diikuti
+`StandardScaler` dan **One-vs-One LS-SVM (21 sub-model biner)** dengan parameter
+$(C^*, \sigma^*)$ hasil optimasi **Algoritma Jaya** pada validasi *subject-independent*.
+
+Konsekuensinya, UI **hanya menampilkan bar emosi untuk kelas yang benar-benar
+dikeluarkan model** (`orderLabels()` di `app/static/js/app.js` membaca kunci
+`probabilities` dari respons server). Tidak ada nilai default karangan. Bila
+kelak model 8 kelas tersedia, bar "Netral" muncul otomatis tanpa mengubah JS.
+
+Wajah netral saat ini akan dipetakan ke salah satu dari 7 kelas tersebut; hal ini
+dicatat sebagai deviasi terhadap jurnal, bukan sebagai bug.
