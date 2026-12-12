@@ -43,7 +43,9 @@ class FERInferenceEngine:
         self.num_classes = len(self.class_names)
         self.gamma = float(self.model_data["gamma"])
         self.sigma = float(self.model_data["sigma"])
-        self.kernel = str(self.model_data.get("kernel", "rbf"))
+        self.kernel = str(self.model_data["kernel"]) if "kernel" in self.model_data else "rbf"
+        self.degree = int(self.model_data["degree"]) if "degree" in self.model_data else 2
+        self.coef0 = float(self.model_data["coef0"]) if "coef0" in self.model_data else 1.0
 
         # 2. Rekonstruksi 21 Classifier Biner OvO
         self.pairs: List[Tuple[int, int]] = []
@@ -84,16 +86,21 @@ class FERInferenceEngine:
     def _decision_function_binary(
         self, X_scaled: np.ndarray, model: Dict[str, Any]
     ) -> np.ndarray:
-        """Menghitung margin keputusan f(x) untuk 1 model biner menggunakan kernel RBF."""
-        # Jarak kuadrat Euclidean antara X_scaled (M, d) dan support vectors X_train (N, d)
+        """Menghitung margin keputusan f(x) untuk 1 model biner (RBF, Linear, atau Poly)."""
         X_train = model["X"]
-        # sq_dists = ||x - z||^2 = ||x||^2 + ||z||^2 - 2 x @ z^T
-        x_sq = np.sum(X_scaled**2, axis=1, keepdims=True)
-        z_sq = np.sum(X_train**2, axis=1, keepdims=True).T
-        sq_dists = np.maximum(0.0, x_sq + z_sq - 2.0 * np.dot(X_scaled, X_train.T))
-
-        gamma_rbf = 1.0 / (2.0 * (self.sigma**2))
-        K = np.exp(-gamma_rbf * sq_dists)
+        if self.kernel == "rbf":
+            # sq_dists = ||x - z||^2 = ||x||^2 + ||z||^2 - 2 x @ z^T
+            x_sq = np.sum(X_scaled**2, axis=1, keepdims=True)
+            z_sq = np.sum(X_train**2, axis=1, keepdims=True).T
+            sq_dists = np.maximum(0.0, x_sq + z_sq - 2.0 * np.dot(X_scaled, X_train.T))
+            gamma_rbf = 1.0 / (2.0 * (self.sigma**2))
+            K = np.exp(-gamma_rbf * sq_dists)
+        elif self.kernel == "linear":
+            K = np.dot(X_scaled, X_train.T)
+        elif self.kernel == "poly":
+            K = (np.dot(X_scaled, X_train.T) + self.coef0) ** self.degree
+        else:
+            raise ValueError(f"Kernel tidak didukung: {self.kernel}")
 
         weights = model["alpha"] * model["y"]
         return np.dot(K, weights) + model["b"]
