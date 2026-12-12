@@ -1,0 +1,72 @@
+{
+  "CK+": {
+    "num_samples": 981,
+    "num_classes": 7,
+    "class_names": [
+      "anger",
+      "contempt",
+      "disgust",
+      "fear",
+      "happy",
+      "sadness",
+      "surprise"
+    ],
+    "lda_config": {
+      "solver": "eigen",
+      "shrinkage": "auto",
+      "n_components": 6
+    },
+    "jaya_best_params": {
+      "gamma_C": 32.0,
+      "sigma": 16.0,
+      "inner_subject_independent_acc": 90.14
+    },
+    "cv_evaluation": {
+      "stratified_5fold": {
+        "accuracy": 99.59,
+        "mean_confidence": 95.2,
+        "median_confidence": 98.21
+      },
+      "subject_independent_5fold": {
+        "accuracy": 89.81,
+        "mean_confidence": 85.72,
+        "median_confidence": 94.81
+      }
+    }
+  },
+  "JAFFE": {
+    "num_samples": 213,
+    "num_classes": 7,
+    "class_names": [
+      "anger",
+      "disgust",
+      "fear",
+      "happy",
+      "neutral",
+      "sadness",
+      "surprise"
+    ],
+    "lda_config": {
+      "solver": "eigen",
+      "shrinkage": "auto",
+      "n_components": 6
+    },
+    "jaya_best_params": {
+      "gamma_C": 1.219,
+      "sigma": 2.6108,
+      "inner_subject_independent_acc": 55.12
+    },
+    "cv_evaluation": {
+      "stratified_5fold": {
+        "accuracy": 91.55,
+        "mean_confidence": 86.46,
+        "median_confidence": 94.8
+      },
+      "subject_independent_5fold": {
+        "accuracy": 55.87,
+        "mean_confidence": 71.16,
+        "median_confidence": 71.5
+      }
+    }
+  }
+}
