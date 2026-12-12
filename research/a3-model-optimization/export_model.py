@@ -1,16 +1,17 @@
 """
 Skrip Ekspor Parameter Model Terlatih ke Format .npz (Divisi A3) - TA-PCVK.
 
-Perbaikan Anti-Overfitting & Model Gabungan CK+ + JAFFE:
+Perbaikan Anti-Overfitting LDA (Model Default: CK+ 7 Kelas):
 1. Menggunakan Regularized LDA: LinearDiscriminantAnalysis(solver="eigen", shrinkage="auto")
    (Ledoit-Wolf shrinkage) untuk mencegah bobot LDA meledak (sebelumnya ±5500 -> kini ±55)
    dan meningkatkan generalisasi ke wajah baru (subject-independent) secara signifikan.
-2. Melatih model gabungan CK+ (981 citra) + JAFFE (213 citra) = 1.194 citra, 8 kelas
-   (anger, contempt, disgust, fear, happy, neutral, sadness, surprise) -> 7 komponen LDA.
-3. Hyperparameter (C*, sigma*) dituning dengan Algoritma Jaya pada validasi
-   Subject-Independent (StratifiedGroupKFold) agar optimal untuk wajah baru saat demo.
-4. Mengekspor seluruh bobot (LDA + StandardScaler + OvO LS-SVM) ke format .npz
-   dan menyalin model gabungan + inference.py ke folder app/ untuk Divisi A4.
+2. Hyperparameter (C*, sigma*) dituning dengan Algoritma Jaya pada validasi
+   Subject-Independent (StratifiedGroupKFold) khusus dataset masing-masing (CK+ dan JAFFE
+   dilatih terpisah, tidak digabung).
+3. Mengekspor seluruh bobot (LDA + StandardScaler + 21 OvO LS-SVM) ke format .npz:
+   - reports/a3-models/model_ck.npz (CK+ 7 kelas, 6 fitur LDA)
+   - reports/a3-models/model_jaffe.npz (JAFFE 7 kelas, 6 fitur LDA)
+   - reports/a3-models/model.npz & app/model.npz (salinan model_ck.npz sebagai default A4)
 
 Referensi:
 Kar, N.B., Nayak, D.R., Babu, K.S., & Zhang, Y.-D. (2021).
@@ -65,34 +66,6 @@ def extract_lda_arrays(
     return scalings, xbar
 
 
-def load_combined_dataset(
-    ck_path: Path, jaffe_path: Path
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, List[str]]:
-    """
-    Menggabungkan fitur 680-D dari CK+ (981 citra, 7 kelas) dan JAFFE (213 citra, 7 kelas)
-    menjadi satu dataset terpadu (1.194 citra, 8 kelas: termasuk 'contempt' dan 'neutral').
-    """
-    ck = np.load(ck_path)
-    jf = np.load(jaffe_path)
-
-    ck_classes = [str(c) for c in ck["class_names"]]
-    jf_classes = [str(c) for c in jf["class_names"]]
-    unified_classes = sorted(set(ck_classes) | set(jf_classes))
-    c2i = {c: idx for idx, c in enumerate(unified_classes)}
-
-    y_ck = np.array([c2i[ck_classes[int(i)]] for i in ck["y"]], dtype=np.int64)
-    y_jf = np.array([c2i[jf_classes[int(i)]] for i in jf["y"]], dtype=np.int64)
-
-    X_all = np.vstack([ck["F"].astype(np.float64), jf["F"].astype(np.float64)])
-    y_all = np.concatenate([y_ck, y_jf])
-    subjects_all = np.array(
-        [f"ck_{s}" for s in ck["subjects"]] + [f"jaffe_{s}" for s in jf["subjects"]]
-    )
-    sources_all = np.array(["ck"] * len(y_ck) + ["jaffe"] * len(y_jf))
-
-    return X_all, y_all, subjects_all, sources_all, unified_classes
-
-
 def tune_hyperparameters_jaya(
     X: np.ndarray,
     y: np.ndarray,
@@ -109,7 +82,6 @@ def tune_hyperparameters_jaya(
     sgkf = StratifiedGroupKFold(n_splits=3)
     precomputed_folds = []
 
-    # Precompute LDA + Scaler per fold agar evaluasi fitness Jaya sangat cepat
     for tr_idx, va_idx in sgkf.split(X, y, groups=subjects):
         lda = make_regularized_lda(shrinkage=shrinkage)
         X_tr_l = lda.fit_transform(X[tr_idx], y[tr_idx])
@@ -145,11 +117,10 @@ def tune_hyperparameters_jaya(
     return best_C, best_sigma, float(res.best_fitness)
 
 
-def evaluate_model_cv(
+def evaluate_dataset_cv(
     X: np.ndarray,
     y: np.ndarray,
     subjects: np.ndarray,
-    sources: np.ndarray,
     gamma: float,
     sigma: float,
     shrinkage: Any = "auto",
@@ -166,7 +137,7 @@ def evaluate_model_cv(
         ("stratified_5fold", StratifiedKFold(n_splits=5, shuffle=True, random_state=42)),
         ("subject_independent_5fold", StratifiedGroupKFold(n_splits=5)),
     ]:
-        all_true, all_pred, all_src, all_conf = [], [], [], []
+        all_true, all_pred, all_conf = [], [], []
         split_iter = (
             splitter.split(X, y, groups=subjects)
             if proto_name == "subject_independent_5fold"
@@ -192,21 +163,14 @@ def evaluate_model_cv(
 
             all_true.append(y[te_idx])
             all_pred.append(preds)
-            all_src.append(sources[te_idx])
             all_conf.append(probs.max(axis=1))
 
         y_t = np.concatenate(all_true)
         y_p = np.concatenate(all_pred)
-        s_a = np.concatenate(all_src)
         c_a = np.concatenate(all_conf)
 
-        m_ck = s_a == "ck"
-        m_jf = s_a == "jaffe"
-
         report[proto_name] = {
-            "overall_acc": round(float(np.mean(y_p == y_t) * 100.0), 2),
-            "ck_acc": round(float(np.mean(y_p[m_ck] == y_t[m_ck]) * 100.0), 2),
-            "jaffe_acc": round(float(np.mean(y_p[m_jf] == y_t[m_jf]) * 100.0), 2),
+            "accuracy": round(float(np.mean(y_p == y_t) * 100.0), 2),
             "mean_confidence": round(float(np.mean(c_a) * 100.0), 2),
             "median_confidence": round(float(np.median(c_a) * 100.0), 2),
         }
@@ -214,21 +178,27 @@ def evaluate_model_cv(
     return report
 
 
-def export_arrays_to_npz(
-    X: np.ndarray,
-    y: np.ndarray,
-    class_names: List[str],
+def train_and_export_model(
+    features_path: Path,
     output_path: Path,
-    gamma: float,
-    sigma: float,
+    gamma: float = 10.0,
+    sigma: float = 4.0,
+    config: Optional[Dict[str, Any]] = None,
     shrinkage: Any = "auto",
-    dataset_label: str = "custom",
 ) -> Path:
     """
     Melatih pipeline Regularized LDA -> StandardScaler -> OvO LS-SVM
-    pada (X, y) dan menyimpannya ke .npz terkompresi beserta verifikasi paritas 100%.
+    pada seluruh dataset dan menyimpan artefak ke .npz beserta verifikasi paritas 100%.
     """
-    # TAHAP 7 — Pelatihan Model Final & Ekspor ke .npz untuk Web A4
+    if config is None:
+        config = load_config()
+
+    data = np.load(features_path)
+    X = data["F"].astype(np.float64)
+    y = data["y"]
+    class_names = [str(c) for c in data["class_names"]]
+
+    # TAHAP 7 — Pelatihan Model Final (100% dataset) & Ekspor ke .npz untuk Web A4
     # 1. Proyeksi Regularized LDA (Ledoit-Wolf shrinkage -> cegah overfitting)
     lda = make_regularized_lda(shrinkage=shrinkage)
     X_lda = lda.fit_transform(X, y)
@@ -239,7 +209,7 @@ def export_arrays_to_npz(
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(X_lda)
 
-    # 3. Classifier OvO LS-SVM
+    # 3. Classifier OvO LS-SVM (21 sub-model biner untuk 7 kelas)
     clf = OneVsOneLSSVMClassifier(gamma=gamma, sigma=sigma, kernel="rbf")
     clf.fit(X_scaled, y)
 
@@ -255,7 +225,7 @@ def export_arrays_to_npz(
         "kernel": "rbf",
         "lda_solver": "eigen",
         "lda_shrinkage": str(shrinkage),
-        "dataset": dataset_label,
+        "dataset": features_path.stem,
         "num_classes": len(class_names),
         "num_features_raw": X.shape[1],
         "num_components_lda": n_comp,
@@ -272,7 +242,7 @@ def export_arrays_to_npz(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(output_path, **export_dict)
     print(
-        f"[EXPORT] {dataset_label} -> {output_path} "
+        f"[EXPORT] {features_path.stem} -> {output_path} "
         f"(ukuran: {output_path.stat().st_size / 1024:.1f} KB | "
         f"{len(class_names)} kelas | {n_comp} fitur LDA | "
         f"C={gamma:.2f}, sigma={sigma:.2f} | "
@@ -297,25 +267,6 @@ def export_arrays_to_npz(
     return output_path
 
 
-def train_and_export_model(
-    features_path: Path,
-    output_path: Path,
-    gamma: float = 10.0,
-    sigma: float = 4.0,
-    config: Optional[Dict[str, Any]] = None,
-    shrinkage: Any = "auto",
-) -> Path:
-    """Melatih & mengekspor pipeline pada satu dataset .npz."""
-    data = np.load(features_path)
-    X = data["F"].astype(np.float64)
-    y = data["y"]
-    class_names = [str(c) for c in data["class_names"]]
-    return export_arrays_to_npz(
-        X, y, class_names, output_path, gamma=gamma, sigma=sigma,
-        shrinkage=shrinkage, dataset_label=features_path.stem
-    )
-
-
 def main():
     config = load_config()
     repo_root = Path(__file__).resolve().parents[2]
@@ -325,90 +276,102 @@ def main():
     reports_models_dir = repo_root / config["paths"]["a3_reports_dir"]
     app_dir = repo_root / "app"
 
-    # 1. Muat & gabungkan CK+ + JAFFE (1.194 citra, 8 kelas, 128 subjek)
-    X_comb, y_comb, subj_comb, src_comb, classes_comb = load_combined_dataset(
-        ck_feat_path, jaffe_feat_path
-    )
-    print(
-        f"[DATASET GABUNGAN] {X_comb.shape[0]} citra | {X_comb.shape[1]} fitur | "
-        f"{len(classes_comb)} kelas: {classes_comb}"
-    )
+    eval_summary: Dict[str, Any] = {}
 
-    # 2. Tuning hyperparameter (C*, sigma*) pakai Jaya pada Subject-Independent 3-Fold CV
-    print("\n[JAYA TUNING] Mencari (C*, sigma*) optimal untuk generalisasi wajah baru...")
-    best_C, best_sigma, best_inner_acc = tune_hyperparameters_jaya(
-        X_comb, y_comb, subj_comb, shrinkage="auto", pop_size=8, max_iter=15, random_state=42
-    )
-    print(
-        f"[JAYA SELESAI] Best C={best_C:.4f}, Best sigma={best_sigma:.4f} "
-        f"(Inner Subject-Independent 3-Fold Acc: {best_inner_acc * 100:.2f}%)"
-    )
+    # 1. Tuning Jaya + Evaluasi + Ekspor khusus CK+ (7 kelas, 6 fitur LDA)
+    ck_data = np.load(ck_feat_path)
+    X_ck = ck_data["F"].astype(np.float64)
+    y_ck = ck_data["y"]
+    subj_ck = ck_data["subjects"]
+    classes_ck = [str(c) for c in ck_data["class_names"]]
 
-    # 3. Evaluasi lengkap model gabungan (5-Fold Acak & 5-Fold Subject-Independent)
-    print("\n[EVALUASI] Menjalankan 5-Fold Stratified CV & 5-Fold Subject-Independent CV...")
-    cv_report = evaluate_model_cv(
-        X_comb, y_comb, subj_comb, src_comb,
-        gamma=best_C, sigma=best_sigma, shrinkage="auto"
+    print(f"[CK+] {X_ck.shape[0]} citra | {X_ck.shape[1]} fitur | {len(classes_ck)} kelas: {classes_ck}")
+    print("[JAYA TUNING CK+] Mencari (C*, sigma*) optimal pada Subject-Independent 3-Fold CV...")
+    ck_C, ck_sigma, ck_inner_acc = tune_hyperparameters_jaya(
+        X_ck, y_ck, subj_ck, shrinkage="auto", pop_size=8, max_iter=15, random_state=42
     )
-    for proto, stats in cv_report.items():
+    print(f"[JAYA CK+] Best C={ck_C:.4f}, Best sigma={ck_sigma:.4f} (Inner SubjInd 3-Fold Acc: {ck_inner_acc * 100:.2f}%)")
+
+    ck_cv = evaluate_dataset_cv(X_ck, y_ck, subj_ck, gamma=ck_C, sigma=ck_sigma, shrinkage="auto")
+    for proto, stats in ck_cv.items():
         print(
-            f"  {proto:26s} | Overall={stats['overall_acc']:5.2f}% | "
-            f"CK+={stats['ck_acc']:5.2f}% | JAFFE={stats['jaffe_acc']:5.2f}% | "
+            f"  [CK+] {proto:26s} | Acc={stats['accuracy']:5.2f}% | "
             f"MeanConf={stats['mean_confidence']:5.2f}% (Med={stats['median_confidence']:5.2f}%)"
         )
 
-    # Simpan laporan evaluasi model gabungan ke JSON
-    eval_json_path = reports_models_dir / "model_combined_evaluation.json"
-    with open(eval_json_path, "w", encoding="utf-8") as f:
-        json.dump(
-            {
-                "dataset": "CK+ + JAFFE (Combined 8 classes)",
-                "num_samples": int(X_comb.shape[0]),
-                "num_classes": len(classes_comb),
-                "class_names": classes_comb,
-                "lda_config": {"solver": "eigen", "shrinkage": "auto", "n_components": 7},
-                "jaya_best_params": {
-                    "gamma_C": round(best_C, 4),
-                    "sigma": round(best_sigma, 4),
-                    "inner_subject_independent_acc": round(best_inner_acc * 100.0, 2),
-                },
-                "cv_evaluation": cv_report,
-            },
-            f,
-            indent=2,
-        )
-    print(f"[LAPORAN] Evaluasi model gabungan disimpan ke: {eval_json_path}")
-
-    # 4. Ekspor model gabungan + model per dataset (semua dengan Regularized LDA)
-    print("\n[EKSPOR MODEL]")
-    comb_model_path = reports_models_dir / "model_combined.npz"
-    export_arrays_to_npz(
-        X_comb, y_comb, classes_comb, comb_model_path,
-        gamma=best_C, sigma=best_sigma, shrinkage="auto", dataset_label="CK+ + JAFFE"
-    )
-
     ck_model_path = reports_models_dir / "model_ck.npz"
     train_and_export_model(
-        ck_feat_path, ck_model_path, gamma=best_C, sigma=best_sigma, config=config, shrinkage="auto"
+        ck_feat_path, ck_model_path, gamma=ck_C, sigma=ck_sigma, config=config, shrinkage="auto"
     )
+    eval_summary["CK+"] = {
+        "num_samples": int(X_ck.shape[0]),
+        "num_classes": len(classes_ck),
+        "class_names": classes_ck,
+        "lda_config": {"solver": "eigen", "shrinkage": "auto", "n_components": 6},
+        "jaya_best_params": {
+            "gamma_C": round(ck_C, 4),
+            "sigma": round(ck_sigma, 4),
+            "inner_subject_independent_acc": round(ck_inner_acc * 100.0, 2),
+        },
+        "cv_evaluation": ck_cv,
+    }
+
+    # 2. Tuning Jaya + Evaluasi + Ekspor khusus JAFFE (7 kelas, 6 fitur LDA, terpisah)
+    jf_data = np.load(jaffe_feat_path)
+    X_jf = jf_data["F"].astype(np.float64)
+    y_jf = jf_data["y"]
+    subj_jf = jf_data["subjects"]
+    classes_jf = [str(c) for c in jf_data["class_names"]]
+
+    print(f"\n[JAFFE] {X_jf.shape[0]} citra | {X_jf.shape[1]} fitur | {len(classes_jf)} kelas: {classes_jf}")
+    print("[JAYA TUNING JAFFE] Mencari (C*, sigma*) optimal pada Subject-Independent 3-Fold CV...")
+    jf_C, jf_sigma, jf_inner_acc = tune_hyperparameters_jaya(
+        X_jf, y_jf, subj_jf, shrinkage="auto", pop_size=8, max_iter=15, random_state=42
+    )
+    print(f"[JAYA JAFFE] Best C={jf_C:.4f}, Best sigma={jf_sigma:.4f} (Inner SubjInd 3-Fold Acc: {jf_inner_acc * 100:.2f}%)")
+
+    jf_cv = evaluate_dataset_cv(X_jf, y_jf, subj_jf, gamma=jf_C, sigma=jf_sigma, shrinkage="auto")
+    for proto, stats in jf_cv.items():
+        print(
+            f"  [JAFFE] {proto:26s} | Acc={stats['accuracy']:5.2f}% | "
+            f"MeanConf={stats['mean_confidence']:5.2f}% (Med={stats['median_confidence']:5.2f}%)"
+        )
 
     jaffe_model_path = reports_models_dir / "model_jaffe.npz"
     train_and_export_model(
-        jaffe_feat_path, jaffe_model_path, gamma=best_C, sigma=best_sigma, config=config, shrinkage="auto"
+        jaffe_feat_path, jaffe_model_path, gamma=jf_C, sigma=jf_sigma, config=config, shrinkage="auto"
     )
+    eval_summary["JAFFE"] = {
+        "num_samples": int(X_jf.shape[0]),
+        "num_classes": len(classes_jf),
+        "class_names": classes_jf,
+        "lda_config": {"solver": "eigen", "shrinkage": "auto", "n_components": 6},
+        "jaya_best_params": {
+            "gamma_C": round(jf_C, 4),
+            "sigma": round(jf_sigma, 4),
+            "inner_subject_independent_acc": round(jf_inner_acc * 100.0, 2),
+        },
+        "cv_evaluation": jf_cv,
+    }
 
-    # 5. Jadikan model gabungan CK+ + JAFFE sebagai default di reports/a3-models/model.npz dan app/model.npz
+    # Simpan ringkasan evaluasi Regularized LDA ke JSON
+    eval_json_path = reports_models_dir / "model_regularized_lda_evaluation.json"
+    with open(eval_json_path, "w", encoding="utf-8") as f:
+        json.dump(eval_summary, f, indent=2)
+    print(f"\n[LAPORAN] Evaluasi Regularized LDA disimpan ke: {eval_json_path}")
+
+    # 3. Jadikan model CK+ (7 kelas, Regularized LDA) sebagai default untuk app/model.npz (A4)
     default_model_path = reports_models_dir / "model.npz"
-    shutil.copyfile(comb_model_path, default_model_path)
-    print(f"\n[DEFAULT] Model gabungan disalin ke: {default_model_path}")
+    shutil.copyfile(ck_model_path, default_model_path)
+    print(f"[DEFAULT] Model CK+ (Regularized LDA) disalin ke: {default_model_path}")
 
     app_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(comb_model_path, app_dir / "model.npz")
+    shutil.copyfile(ck_model_path, app_dir / "model.npz")
     shutil.copyfile(
         Path(__file__).resolve().parent / "inference.py",
         app_dir / "inference.py",
     )
-    print(f"[A4 HANDOFF] app/model.npz (CK++JAFFE 8 kelas) & app/inference.py berhasil diperbarui!")
+    print(f"[A4 HANDOFF] app/model.npz (CK+ 7 kelas, Regularized LDA) & app/inference.py berhasil diperbarui!")
 
 
 if __name__ == "__main__":
