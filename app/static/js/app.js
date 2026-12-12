@@ -1,13 +1,11 @@
 /**
  * Aplikasi Web Selaras — JavaScript Interaktif
- * Menangani navigasi antar view, webcam live feed, pemrosesan inferensi ke backend,
- * visualisasi bar emosi, rekomendasi kegiatan, serta timer dan panduan bertahap kegiatan.
+ * Menangani navigasi antar view, webcam live feed, deteksi emosi real-time,
+ * tombol Cekrek untuk capture wajah, visualisasi bar emosi CK+,
+ * rule-based recommendation kegiatan (Silva et al., 2025), serta timer langkah kegiatan.
  */
 
 // Mode cermin (kiri-kanan) preview kamera.
-// Nilai awal: ?mirror=1 pada URL, atau preferensi terakhir yang disimpan.
-// Default mati -> preview ditampilkan apa adanya, sama dengan frame yang
-// dikirim ke model. Bisa diubah kapan saja lewat tombol "Cermin" di preview.
 function getInitialMirror() {
   const fromUrl = new URLSearchParams(window.location.search).get('mirror');
   if (fromUrl === '1') return true;
@@ -21,36 +19,34 @@ const state = {
   stream: null,
   previewRaf: null,
   mirror: getInitialMirror(),
-  // Penjaga siklus hidup kamera:
-  // - cameraReqId      : penanda generasi permintaan getUserMedia(). Dinaikkan
-  //                      setiap kali kamera dimatikan, sehingga permintaan yang
-  //                      baru selesai (mis. izin baru dijawab) langsung
-  //                      membuang stream-nya sendiri.
-  // - cameraStarting   : true selama getUserMedia() belum selesai, agar tidak
-  //                      dibuka dua stream sekaligus.
-  // - cameraUnavailable: true bila izin ditolak / kamera tidak ada, agar
-  //                      getUserMedia tidak dipanggil berulang tiap kembali
-  //                      ke halaman scan.
+  // Penjaga siklus hidup kamera
   cameraReqId: 0,
   cameraStarting: false,
   cameraUnavailable: false,
-  // Foto unggahan pengguna. Bila terisi, analisis memakai foto ini dan bukan
-  // frame kamera. Disimpan sebagai data URL agar bisa langsung dikirim ke API.
+  // Real-time detection loop
+  liveTimerId: null,
+  liveInFlight: false,
+  liveRunToken: 0,
+  lastLiveSnapshot: null,
+  capturing: false,
+  // Foto unggahan pengguna
   uploadedImage: null,
   uploadedName: null,
+  // Hasil analisis terakhir
   analysisResult: null,
   currentActivity: null,
   timerInterval: null,
-  timerRemaining: 900,
+  timerRemaining: 600,
   timerRunning: false,
 };
 
-// Penanda versi build: muncul di Console saat halaman dimuat. Dipakai untuk
-// memastikan browser benar-benar menjalankan app.js terbaru (bukan cache lama).
-const BUILD = '20261208a';
+const BUILD = '20261212b';
 const CAM_DEBUG = new URLSearchParams(window.location.search).has('debug');
+const LIVE_INTERVAL_MS = 220;
+const LIVE_SNAPSHOT_FRESH_MS = 500;
+
 console.info(
-  `[Selaras] app.js ${BUILD} — penjaga siklus kamera aktif` +
+  `[Selaras] app.js ${BUILD} — deteksi real-time tersinkronisasi + model CK+` +
     (CAM_DEBUG ? ' (mode debug)' : '')
 );
 
@@ -58,10 +54,6 @@ function camLog(...args) {
   if (CAM_DEBUG) console.info('[kamera]', ...args);
 }
 
-/**
- * Diagnosa kamera dari Console browser: ketik `camStatus()`.
- * Menampilkan view aktif, track yang masih hidup, dan status internal.
- */
 window.camStatus = () => ({
   build: BUILD,
   view: state.currentView,
@@ -69,6 +61,8 @@ window.camStatus = () => ({
   cameraReqId: state.cameraReqId,
   cameraStarting: state.cameraStarting,
   cameraUnavailable: state.cameraUnavailable,
+  liveInFlight: state.liveInFlight,
+  hasLiveSnapshot: !!state.lastLiveSnapshot,
   previewRaf: state.previewRaf,
   tracks: state.stream
     ? state.stream.getTracks().map((t) => ({
@@ -92,25 +86,17 @@ const EMOTION_MAP_ID = {
   neutral: 'Netral',
 };
 
-// Urutan tampilan bar emosi mengikuti desain UI, tetapi HANYA untuk kelas yang
-// benar-benar dikeluarkan model. Bar tidak pernah ditampilkan untuk kelas yang
-// tidak ada di respons server — lihat renderAnalysisResult().
+// Urutan tampilan bar emosi untuk 7 kelas CK+
 const PREFERRED_ORDER = [
   'anger',
   'contempt',
   'disgust',
   'sadness',
-  'neutral',
   'fear',
   'surprise',
   'happy',
 ];
 
-/**
- * Susun daftar kelas yang akan dirender: hanya kunci yang ada pada
- * `probabilities` dari server. Kelas lain (mis. `neutral` pada model CK+
- * 7 kelas) tidak ditampilkan sama sekali, bukan diisi nilai karangan.
- */
 function orderLabels(probabilities) {
   const keys = Object.keys(probabilities || {});
   const known = PREFERRED_ORDER.filter((k) => keys.includes(k));
@@ -124,24 +110,18 @@ document.addEventListener('DOMContentLoaded', () => {
   initWebcam();
 });
 
-// Lepas kamera saat halaman ditutup / di-reload agar lampu indikator mati
 window.addEventListener('beforeunload', () => {
   stopWebcam();
 });
 
-// `pagehide` ikut terpicu saat halaman masuk bfcache (mis. navigasi back/forward)
 window.addEventListener('pagehide', () => {
   stopWebcam();
 });
 
-// Halaman dipulihkan dari bfcache: DOMContentLoaded tidak terpicu lagi,
-// jadi kamera dinyalakan manual bila masih di halaman scan.
 window.addEventListener('pageshow', (event) => {
   if (event.persisted && state.currentView === 'scan') initWebcam();
 });
 
-// Tab disembunyikan (pindah tab / minimize) -> kamera dimatikan.
-// Saat tab terlihat lagi dan masih di halaman scan, kamera dinyalakan kembali.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     stopWebcam();
@@ -152,18 +132,12 @@ document.addEventListener('visibilitychange', () => {
 
 /**
  * Menampilkan frame webcam ke canvas preview.
- *
- * Preview sengaja digambar lewat canvas, bukan memakai elemen <video> langsung:
- * Chrome me-mirror tampilan <video> untuk kamera depan, sedangkan piksel hasil
- * drawImage() tidak ter-mirror. Dengan cara ini tampilan selalu sama dengan
- * frame yang dikirim ke model (tidak terbalik kiri-kanan).
  */
 function startPreviewLoop() {
   const video = document.getElementById('webcam');
   const canvas = document.getElementById('webcam-preview');
   if (!video || !canvas) return;
 
-  // Hindari dua loop berjalan bersamaan (mis. kamera dinyalakan ulang)
   if (state.previewRaf) {
     cancelAnimationFrame(state.previewRaf);
     state.previewRaf = null;
@@ -187,15 +161,277 @@ function startPreviewLoop() {
 }
 
 /**
- * Menampilkan citra sampel sebagai pengganti preview kamera.
- * Dipakai saat izin kamera ditolak atau perangkat tidak punya kamera.
+ * Mengambil snapshot JPEG dari elemen <video> pada resolusi asli kamera,
+ * mengikuti status cermin (`state.mirror`).
  */
+function captureVideoDataUrl(videoEl, canvasEl) {
+  if (!videoEl || !canvasEl || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) {
+    return null;
+  }
+  canvasEl.width = videoEl.videoWidth;
+  canvasEl.height = videoEl.videoHeight;
+  const ctx = canvasEl.getContext('2d');
+  ctx.save();
+  if (state.mirror) {
+    ctx.translate(canvasEl.width, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+  ctx.restore();
+  return canvasEl.toDataURL('image/jpeg', 0.92);
+}
+
+/**
+ * Menghapus gambar kotak wajah pada overlay canvas.
+ */
+function clearFaceOverlay() {
+  const overlay = document.getElementById('face-overlay-canvas');
+  if (!overlay) return;
+  const ctx = overlay.getContext('2d');
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+}
+
+/**
+ * Menggambar kotak deteksi wajah + label emosi real-time di atas preview kamera
+ * dengan memperhitungkan object-fit: cover.
+ */
+function drawFaceOverlay(faceBox, labelText, videoW, videoH) {
+  const wrapper = document.getElementById('camera-wrapper');
+  const overlay = document.getElementById('face-overlay-canvas');
+  if (!wrapper || !overlay) return;
+
+  const cw = wrapper.clientWidth;
+  const ch = wrapper.clientHeight;
+  if (overlay.width !== cw || overlay.height !== ch) {
+    overlay.width = cw;
+    overlay.height = ch;
+  }
+
+  const ctx = overlay.getContext('2d');
+  ctx.clearRect(0, 0, cw, ch);
+
+  if (!faceBox || !videoW || !videoH) return;
+
+  const [nx, ny, nw, nh] = faceBox;
+  const scale = Math.max(cw / videoW, ch / videoH);
+  const drawW = videoW * scale;
+  const drawH = videoH * scale;
+  const offsetX = (cw - drawW) / 2;
+  const offsetY = (ch - drawH) / 2;
+
+  const bx = offsetX + nx * drawW;
+  const by = offsetY + ny * drawH;
+  const bw = nw * drawW;
+  const bh = nh * drawH;
+
+  ctx.save();
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  if (ctx.roundRect) {
+    ctx.roundRect(bx, by, bw, bh, 12);
+  } else {
+    ctx.rect(bx, by, bw, bh);
+  }
+  ctx.stroke();
+
+  if (labelText) {
+    ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const padX = 10;
+    const textW = ctx.measureText(labelText).width;
+    const pillW = textW + padX * 2;
+    const pillH = 24;
+    const pillX = Math.max(6, Math.min(cw - pillW - 6, bx));
+    const pillY = by > pillH + 8 ? by - pillH - 6 : by + 6;
+
+    ctx.fillStyle = 'rgba(10, 79, 62, 0.9)';
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(pillX, pillY, pillW, pillH, 999);
+    } else {
+      ctx.rect(pillX, pillY, pillW, pillH);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(labelText, pillX + padX, pillY + 16);
+  }
+  ctx.restore();
+}
+
+/**
+ * Mengatur tampilan status pembacaan emosi real-time pada halaman Scan Wajah.
+ * SELALU memakai `data.prediction_label` langsung dari model (sama persis
+ * dengan halaman Hasil & Rekomendasi agar tidak pernah terjadi ketidakcocokan).
+ */
+function updateLiveUI(data) {
+  const pill = document.getElementById('live-emotion-pill');
+  const pillText = document.getElementById('live-pill-text');
+  const oval = document.getElementById('face-oval-guide');
+  const nameEl = document.getElementById('live-emotion-name');
+  const confEl = document.getElementById('live-emotion-conf');
+  const barsEl = document.getElementById('live-top-bars');
+
+  if (!data || !data.face_detected) {
+    if (pill) pill.classList.remove('detected');
+    if (pillText) pillText.textContent = data && data.waiting ? data.waiting : 'Mencari wajah...';
+    if (oval) oval.classList.remove('face-locked');
+    if (nameEl) nameEl.textContent = 'Wajah belum terdeteksi';
+    if (confEl) confEl.textContent = '';
+    if (barsEl) {
+      barsEl.innerHTML =
+        '<span class="live-waiting-hint">Arahkan wajah ke dalam oval panduan agar emosi terbaca secara langsung.</span>';
+    }
+    clearFaceOverlay();
+    return;
+  }
+
+  const probs = data.probabilities || {};
+  const topKey = data.prediction_label;
+  const topProb =
+    typeof data.confidence === 'number' ? data.confidence : probs[topKey] || 0;
+  const topLabelId = EMOTION_MAP_ID[topKey] || topKey;
+  const topPct = Math.round(topProb * 100);
+
+  if (pill) pill.classList.add('detected');
+  if (pillText) pillText.textContent = `Live: ${topLabelId} • ${topPct}%`;
+  if (oval) oval.classList.add('face-locked');
+  if (nameEl) nameEl.textContent = topLabelId;
+  if (confEl) confEl.textContent = `${topPct}%`;
+
+  // Tampilkan kelas pemenang pertama, diikuti 2 kelas skor tertinggi lainnya
+  const others = Object.entries(probs)
+    .filter(([k]) => k !== topKey)
+    .sort((a, b) => b[1] - a[1]);
+  const top3 = [[topKey, probs[topKey] ?? topProb], ...others.slice(0, 2)];
+
+  if (barsEl) {
+    barsEl.innerHTML = '';
+    top3.forEach(([k, val], idx) => {
+      const pct = Math.round((val || 0) * 100);
+      const lbl = EMOTION_MAP_ID[k] || k;
+      const item = document.createElement('div');
+      item.className = 'live-mini-bar';
+      item.innerHTML = `
+        <div class="live-mini-bar-top">
+          <span style="font-weight:${idx === 0 ? '700' : '500'}">${lbl}</span>
+          <span style="font-weight:600">${pct}%</span>
+        </div>
+        <div class="live-mini-bar-track">
+          <div class="live-mini-bar-fill ${idx === 0 ? 'top' : ''}" style="width:${Math.max(pct, 3)}%"></div>
+        </div>
+      `;
+      barsEl.appendChild(item);
+    });
+  }
+
+  const video = document.getElementById('webcam');
+  if (data.face_box && video && video.videoWidth > 0) {
+    drawFaceOverlay(data.face_box, `${topLabelId} (${topPct}%)`, video.videoWidth, video.videoHeight);
+  } else {
+    clearFaceOverlay();
+  }
+}
+
+/**
+ * Memulai loop deteksi emosi wajah secara real-time dengan resolusi identik
+ * dengan tombol Cekrek agar hasil live dan hasil capture selalu konsisten.
+ */
+function startLiveDetection() {
+  stopLiveDetection();
+  const runToken = ++state.liveRunToken;
+
+  const offscreen = document.createElement('canvas');
+  const video = document.getElementById('webcam');
+
+  const tick = async () => {
+    if (
+      runToken !== state.liveRunToken ||
+      state.currentView !== 'scan' ||
+      !state.stream ||
+      state.uploadedImage ||
+      document.hidden
+    ) {
+      return;
+    }
+
+    if (state.capturing || state.liveInFlight || !video || video.videoWidth === 0) {
+      state.liveTimerId = setTimeout(tick, LIVE_INTERVAL_MS);
+      return;
+    }
+
+    const dataUrl = captureVideoDataUrl(video, offscreen);
+    if (!dataUrl) {
+      state.liveTimerId = setTimeout(tick, LIVE_INTERVAL_MS);
+      return;
+    }
+
+    state.liveInFlight = true;
+
+    try {
+      const resp = await fetch('/api/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: dataUrl, live: true }),
+      });
+
+      if (
+        runToken !== state.liveRunToken ||
+        state.currentView !== 'scan' ||
+        state.uploadedImage ||
+        state.capturing
+      ) {
+        return;
+      }
+
+      if (resp.ok) {
+        const result = await resp.json();
+        if (result.face_detected) {
+          state.lastLiveSnapshot = {
+            image: dataUrl,
+            result,
+            ts: Date.now(),
+          };
+        } else {
+          state.lastLiveSnapshot = null;
+        }
+        updateLiveUI(result);
+      }
+    } catch (err) {
+      camLog('live tick error', err);
+    } finally {
+      state.liveInFlight = false;
+      if (
+        runToken === state.liveRunToken &&
+        state.currentView === 'scan' &&
+        state.stream &&
+        !state.uploadedImage &&
+        !document.hidden
+      ) {
+        state.liveTimerId = setTimeout(tick, LIVE_INTERVAL_MS);
+      }
+    }
+  };
+
+  state.liveTimerId = setTimeout(tick, 180);
+}
+
+function stopLiveDetection() {
+  state.liveRunToken += 1;
+  if (state.liveTimerId) {
+    clearTimeout(state.liveTimerId);
+    state.liveTimerId = null;
+  }
+  state.liveInFlight = false;
+  state.lastLiveSnapshot = null;
+  clearFaceOverlay();
+}
+
 function showSampleFallback() {
   const video = document.getElementById('webcam');
   const canvas = document.getElementById('webcam-preview');
   const sampleImg = document.getElementById('sample-preview');
 
-  // Jangan timpa foto unggahan pengguna
   if (state.uploadedImage) {
     showUploadedPreview();
     return;
@@ -207,31 +443,23 @@ function showSampleFallback() {
     sampleImg.src = '/static/img/samples/anger.png';
     sampleImg.style.display = 'block';
   }
+  updateLiveUI({ face_detected: false, waiting: 'Kamera tidak tersedia (Mode Sampel)' });
 }
 
-/**
- * Batas berkas unggahan. Foto dari ponsel bisa 5-10 MB; kita perkecil dulu
- * sebelum dikirim agar analisis tetap cepat.
- */
 const MAX_UPLOAD_MB = 10;
 const MAX_UPLOAD_DIM = 1280;
 
-/**
- * Membuka dialog pemilihan berkas.
- */
 function pickImage() {
   const input = document.getElementById('file-input');
   if (input) input.click();
 }
 
-/**
- * Menampilkan foto unggahan pada area preview dan menyembunyikan kamera.
- */
 function showUploadedPreview() {
   const wrapper = document.getElementById('camera-wrapper');
   const img = document.getElementById('upload-preview');
   const btnReset = document.getElementById('btn-reset-photo');
   const sampleImg = document.getElementById('sample-preview');
+  const btnScanText = document.getElementById('btn-scan-text');
 
   if (img) {
     img.src = state.uploadedImage;
@@ -240,19 +468,15 @@ function showUploadedPreview() {
   if (sampleImg) sampleImg.style.display = 'none';
   if (wrapper) wrapper.classList.add('has-upload');
   if (btnReset) btnReset.style.display = 'inline-flex';
+  if (btnScanText) btnScanText.textContent = 'Analisis Foto & Lihat Rekomendasi';
 }
 
-/**
- * Memperkecil citra agar sisi terpanjang tidak melebihi MAX_UPLOAD_DIM.
- * Mengembalikan data URL JPEG.
- */
 function downscaleImage(imgEl, maxDim = MAX_UPLOAD_DIM) {
   const { naturalWidth: w, naturalHeight: h } = imgEl;
   if (!w || !h) return null;
 
   const scale = Math.min(1, maxDim / Math.max(w, h));
   if (scale === 1) {
-    // Sudah cukup kecil: pakai kanvas apa adanya agar formatnya seragam
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
@@ -267,9 +491,23 @@ function downscaleImage(imgEl, maxDim = MAX_UPLOAD_DIM) {
   return c.toDataURL('image/jpeg', 0.92);
 }
 
-/**
- * Menangani berkas yang dipilih pengguna: validasi, perkecil, lalu tampilkan.
- */
+async function previewUploadedEmotion(dataUrl) {
+  updateLiveUI({ face_detected: false, waiting: 'Mendeteksi foto unggahan...' });
+  try {
+    const resp = await fetch('/api/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: dataUrl, live: true }),
+    });
+    if (resp.ok) {
+      const result = await resp.json();
+      updateLiveUI(result);
+    }
+  } catch (e) {
+    camLog('preview upload error', e);
+  }
+}
+
 function handleImageSelected(event) {
   const input = event && event.target;
   const file = input && input.files && input.files[0];
@@ -295,9 +533,9 @@ function handleImageSelected(event) {
       state.uploadedImage = dataUrl;
       state.uploadedName = file.name || 'foto';
 
-      // Kamera tidak diperlukan selama mode foto aktif
       stopWebcam();
       showUploadedPreview();
+      previewUploadedEmotion(dataUrl);
       camLog('foto dipilih', { name: state.uploadedName, size: file.size });
     };
     probe.onerror = () => {
@@ -313,9 +551,6 @@ function handleImageSelected(event) {
   reader.readAsDataURL(file);
 }
 
-/**
- * Menghapus foto unggahan dan kembali ke mode kamera.
- */
 function clearUploadedImage() {
   state.uploadedImage = null;
   state.uploadedName = null;
@@ -324,6 +559,7 @@ function clearUploadedImage() {
   const btnReset = document.getElementById('btn-reset-photo');
   const wrapper = document.getElementById('camera-wrapper');
   const input = document.getElementById('file-input');
+  const btnScanText = document.getElementById('btn-scan-text');
 
   if (img) {
     img.style.display = 'none';
@@ -332,23 +568,19 @@ function clearUploadedImage() {
   if (btnReset) btnReset.style.display = 'none';
   if (wrapper) wrapper.classList.remove('has-upload');
   if (input) input.value = '';
+  if (btnScanText) btnScanText.textContent = 'Cekrek & Lihat Rekomendasi';
 
   camLog('foto dihapus -> kembali ke kamera');
   if (state.currentView === 'scan') initWebcam();
 }
 
-/**
- * Mengaktifkan webcam pengguna menggunakan getUserMedia
- */
 async function initWebcam() {
   const video = document.getElementById('webcam');
   const canvas = document.getElementById('webcam-preview');
   const sampleImg = document.getElementById('sample-preview');
 
-  // Jangan buka stream kedua bila sudah ada atau izin masih diproses
   if (state.stream || state.cameraStarting) return;
 
-  // Mode foto aktif: kamera tidak perlu dinyalakan
   if (state.uploadedImage) {
     showUploadedPreview();
     return;
@@ -358,12 +590,11 @@ async function initWebcam() {
     showSampleFallback();
     return;
   }
-  // Halaman dibuka di tab latar: tunggu sampai tab terlihat (lihat
-  // handler visibilitychange) agar kamera tidak menyala tanpa terlihat.
   if (document.hidden) return;
 
   const reqId = ++state.cameraReqId;
   state.cameraStarting = true;
+  updateLiveUI({ face_detected: false, waiting: 'Menyalakan kamera...' });
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -371,9 +602,6 @@ async function initWebcam() {
       audio: false,
     });
 
-    // Kamera sudah dimatikan selagi izin diminta (pindah halaman, pindah tab,
-    // atau user menutup preview) -> stream yang baru datang langsung dilepas.
-    // Tanpa ini, kamera menyala di halaman lain dan lampunya tidak bisa mati.
     if (
       reqId !== state.cameraReqId ||
       state.currentView !== 'scan' ||
@@ -381,22 +609,14 @@ async function initWebcam() {
       document.hidden
     ) {
       stream.getTracks().forEach((track) => track.stop());
-      camLog('stream datang terlambat -> langsung di-stop', {
-        reqId,
-        cameraReqId: state.cameraReqId,
-        view: state.currentView,
-      });
+      camLog('stream datang terlambat -> langsung di-stop');
       return;
     }
 
     state.stream = stream;
     video.srcObject = stream;
-    camLog('stream aktif', {
-      reqId,
-      label: stream.getVideoTracks ? stream.getVideoTracks()[0]?.label : '',
-    });
+    camLog('stream aktif');
 
-    // <video> tetap diputar sebagai sumber frame, tetapi yang tampil adalah canvas
     video.style.display = 'none';
     if (canvas) {
       canvas.style.display = 'block';
@@ -404,9 +624,10 @@ async function initWebcam() {
       startPreviewLoop();
     }
     if (sampleImg) sampleImg.style.display = 'none';
+
+    startLiveDetection();
   } catch (err) {
     console.warn('Webcam tidak dapat diakses atau diblokir:', err);
-    // Izin ditolak / tidak ada kamera: jangan ulangi getUserMedia terus-menerus
     if (
       err &&
       (err.name === 'NotAllowedError' ||
@@ -421,9 +642,6 @@ async function initWebcam() {
   }
 }
 
-/**
- * Menerapkan status cermin ke preview + label tombol.
- */
 function applyMirror() {
   const canvas = document.getElementById('webcam-preview');
   const btn = document.getElementById('btn-mirror');
@@ -434,28 +652,20 @@ function applyMirror() {
   if (label) label.textContent = state.mirror ? 'Cermin: Aktif' : 'Cermin: Mati';
 }
 
-/**
- * Membalik tampilan kamera kiri-kanan. Pilihan disimpan di localStorage
- * sehingga tetap berlaku setelah halaman dimuat ulang.
- */
 function toggleMirror() {
   state.mirror = !state.mirror;
+  state.lastLiveSnapshot = null;
   try {
     localStorage.setItem('selaras.mirror', state.mirror ? '1' : '0');
   } catch (e) {
-    // localStorage bisa diblokir (mode privat); abaikan, cukup sesi ini saja.
+    // Abaikan jika localStorage diblokir
   }
   applyMirror();
 }
 
-/**
- * Mematikan kamera: hentikan seluruh track, lepaskan srcObject,
- * dan kosongkan preview. Dipanggil saat meninggalkan halaman scan.
- */
 function stopWebcam() {
-  // Naikkan generasi permintaan: getUserMedia() yang belum selesai akan
-  // membuang stream-nya sendiri begitu resolve (lihat initWebcam).
   state.cameraReqId += 1;
+  stopLiveDetection();
   camLog('stopWebcam()', { view: state.currentView, adaStream: !!state.stream });
 
   if (state.previewRaf) {
@@ -472,14 +682,11 @@ function stopWebcam() {
   if (video) {
     video.pause();
     video.srcObject = null;
-    // Chrome kadang masih memegang perangkat (LED indikator tetap menyala)
-    // selama elemen <video> belum benar-benar dilepas. `load()` memaksa
-    // pipeline media dibongkar sehingga kamera dilepas seketika.
     video.removeAttribute('src');
     try {
       video.load();
     } catch (e) {
-      // sebagian browser melempar error untuk src kosong; abaikan
+      // Abaikan
     }
     video.style.display = 'none';
   }
@@ -492,23 +699,17 @@ function stopWebcam() {
   }
 }
 
-/**
- * Berpindah tampilan antara: 'scan', 'results', 'detail'
- */
 function switchView(viewName) {
   state.currentView = viewName;
   camLog('switchView', viewName);
 
-  // Kamera hanya hidup di halaman scan; keluar dari scan -> matikan kamera
   if (viewName !== 'scan') {
     stopWebcam();
   } else if (state.uploadedImage) {
-    // Mode foto: tampilkan kembali foto, jangan nyalakan kamera
     showUploadedPreview();
   } else if (state.cameraUnavailable) {
     showSampleFallback();
   } else if (!state.stream && !state.cameraStarting) {
-    // Nyalakan kembali kamera saat pengguna kembali ke halaman scan
     initWebcam();
   }
 
@@ -534,74 +735,77 @@ function switchView(viewName) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function triggerShutterFlash() {
+  const flash = document.getElementById('shutter-flash');
+  if (!flash) return;
+  flash.classList.add('active');
+  requestAnimationFrame(() => {
+    setTimeout(() => flash.classList.remove('active'), 80);
+  });
+}
+
 /**
- * Mengambil snapshot dari webcam atau citra sampel dan mengirimkan ke API backend
+ * Tombol Cekrek: mengambil capture gambar saat ini, menjalankan analisis CK+,
+ * dan menampilkan halaman Hasil & Rekomendasi Kegiatan yang 100% sinkron.
  */
 async function captureAndAnalyze() {
-  showLoading(true);
+  state.capturing = true;
 
   const video = document.getElementById('webcam');
   const canvas = document.getElementById('snapshot-canvas');
 
-  // Prioritas 1: foto yang diunggah pengguna
   let base64Image = state.uploadedImage || '';
   const usingUpload = Boolean(state.uploadedImage);
 
-  // Prioritas 2: frame kamera
   if (!base64Image && state.stream && video.videoWidth > 0) {
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    // Snapshot mengikuti tampilan preview: bila mode cermin aktif, frame ikut
-    // dibalik agar yang dianalisis sama persis dengan yang dilihat pengguna.
-    if (state.mirror) {
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
+    triggerShutterFlash();
+    // Jika hasil scan live baru saja terbaca (<= 500ms), pakai frame yang sama persis
+    // agar gambar cekrek, emosi, dan rekomendasi 100% sinkron dengan yang dilihat pengguna.
+    const snap = state.lastLiveSnapshot;
+    if (snap && snap.image && Date.now() - snap.ts <= LIVE_SNAPSHOT_FRESH_MS) {
+      base64Image = snap.image;
+    } else {
+      base64Image = captureVideoDataUrl(video, canvas) || '';
     }
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    base64Image = canvas.toDataURL('image/jpeg', 0.9);
   }
+
+  showLoading(true);
 
   try {
     if (base64Image) {
       const resp = await fetch('/api/predict', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: base64Image }),
+        body: JSON.stringify({ image: base64Image, live: false }),
       });
       const result = await resp.json();
 
       if (!resp.ok) {
-        // Wajah tidak terdeteksi: tampilkan pesan, kamera/foto tetap hidup
         const fallback = usingUpload
           ? 'Wajah tidak terdeteksi pada foto ini. Coba foto lain yang menampilkan wajah dengan jelas.'
-          : 'Wajah tidak terdeteksi. Posisikan wajah di dalam oval panduan dengan pencahayaan yang cukup, lalu coba lagi.';
+          : 'Wajah tidak terdeteksi saat Cekrek. Posisikan wajah di dalam oval panduan dengan pencahayaan cukup, lalu coba lagi.';
         showLoadingMessage(result.error || fallback);
         return;
       }
 
-      renderAnalysisResult(result);
+      renderAnalysisResult(result, base64Image);
       showLoading(false);
-      // Pindah ke halaman hasil -> switchView() mematikan kamera
       switchView('results');
     } else {
-      // Kamera tidak tersedia: pakai contoh hasil, bukan hasil prediksi
       const resp = await fetch('/api/example-result');
       const result = await resp.json();
-      renderAnalysisResult(result);
+      renderAnalysisResult(result, null);
       showLoading(false);
       switchView('results');
     }
   } catch (e) {
     console.error('Analisis gagal:', e);
-    // Fallback ke contoh hasil jika terjadi error koneksi
     loadExampleResult();
+  } finally {
+    state.capturing = false;
   }
 }
 
-/**
- * Menampilkan pesan singkat pada overlay loading lalu menutupnya otomatis
- */
 function showLoadingMessage(message) {
   const textEl = document.getElementById('loading-text');
   const spinnerEl = document.querySelector('.loading-spinner');
@@ -615,15 +819,12 @@ function showLoadingMessage(message) {
   }, 2600);
 }
 
-/**
- * Memuat contoh hasil (seperti persis pada mockup gambar)
- */
 async function loadExampleResult() {
   showLoading(true);
   try {
     const resp = await fetch('/api/example-result');
     const result = await resp.json();
-    renderAnalysisResult(result);
+    renderAnalysisResult(result, null);
     showLoading(false);
     switchView('results');
   } catch (err) {
@@ -632,18 +833,28 @@ async function loadExampleResult() {
   }
 }
 
-/**
- * Merender data hasil mood, bar emosi probabilitas, dan kartu rekomendasi
- */
-function renderAnalysisResult(data) {
+function renderAnalysisResult(data, capturedImageUrl = null) {
   state.analysisResult = data;
   const meta = data.meta || {};
+  const ruleInfo = data.rule_info || null;
 
-  // Update Mood Header
+  const thumbBox = document.getElementById('captured-thumb-box');
+  const thumbImg = document.getElementById('captured-thumb-img');
+  if (thumbBox && thumbImg) {
+    if (capturedImageUrl) {
+      thumbImg.src = capturedImageUrl;
+      thumbBox.style.display = 'block';
+    } else {
+      thumbBox.style.display = 'none';
+      thumbImg.removeAttribute('src');
+    }
+  }
+
   const titleEl = document.getElementById('res-mood-title');
   const descEl = document.getElementById('res-mood-desc');
   const badgeText = document.getElementById('res-mood-badge-text');
   const badgeEl = document.getElementById('res-mood-badge');
+  const dotEl = document.getElementById('res-mood-dot');
 
   if (titleEl) titleEl.textContent = meta.title || 'Sedang Merasa ' + data.prediction_label;
   if (descEl) descEl.textContent = meta.description || '';
@@ -655,11 +866,20 @@ function renderAnalysisResult(data) {
   if (badgeEl && meta.badge_bg && meta.badge_color) {
     badgeEl.style.backgroundColor = meta.badge_bg;
     badgeEl.style.color = meta.badge_color;
+    if (dotEl) dotEl.style.backgroundColor = meta.badge_color;
   }
 
-  // Render Bar Emosi Suasana Hati.
-  // Hanya kelas yang benar-benar dikembalikan model yang ditampilkan; tidak ada
-  // nilai default karangan untuk kelas yang tidak didukung model.
+  const rulePill = document.getElementById('res-rule-pill');
+  const ruleText = document.getElementById('res-rule-text');
+  if (rulePill && ruleText) {
+    if (ruleInfo && ruleInfo.rule_name) {
+      ruleText.textContent = `Rule-Based: ${ruleInfo.rule_name}`;
+      rulePill.style.display = 'inline-flex';
+    } else {
+      rulePill.style.display = 'none';
+    }
+  }
+
   const gridContainer = document.getElementById('emotion-grid-container');
   if (gridContainer) {
     gridContainer.innerHTML = '';
@@ -685,7 +905,6 @@ function renderAnalysisResult(data) {
     });
   }
 
-  // Render 4 Kartu Rekomendasi Kegiatan
   const actContainer = document.getElementById('activities-grid-container');
   if (actContainer) {
     actContainer.innerHTML = '';
@@ -695,47 +914,51 @@ function renderAnalysisResult(data) {
       const card = document.createElement('div');
       card.className = 'activity-card';
 
-      const imgSrc = `/static/img/activities/${act.image || 'park'}.jpg`;
+      const imgFile = act.image || 'calm_breathing.svg';
+      const imgSrc = `/static/img/activities/${imgFile}`;
+      const journalTag = act.journal_activity ? `<span class="activity-journal-tag">${act.journal_activity}</span>` : '';
 
       card.innerHTML = `
         <img class="activity-thumb" src="${imgSrc}" alt="${act.title}">
         <div class="activity-body">
+          ${journalTag}
           <div class="activity-head">
             <h4 class="activity-title">${act.title}</h4>
             <span class="activity-duration">${act.duration}</span>
           </div>
           <p class="activity-desc">${act.short_desc}</p>
           <div class="activity-footer">
-            <button class="btn-bookmark" title="Simpan Kegiatan">
+            <button class="btn-bookmark" title="Simpan Kegiatan" type="button">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
               </svg>
             </button>
-            <button class="btn-coba-kegiatan" onclick='openActivityDetail(${JSON.stringify(act)})'>
+            <button class="btn-coba-kegiatan" type="button">
               Coba Kegiatan
             </button>
           </div>
         </div>
       `;
+
+      const tryBtn = card.querySelector('.btn-coba-kegiatan');
+      if (tryBtn) {
+        tryBtn.addEventListener('click', () => openActivityDetail(act));
+      }
       actContainer.appendChild(card);
     });
   }
 }
 
-/**
- * Membuka Halaman Detail Kegiatan (View 3) beserta tahapan langkahnya
- */
 function openActivityDetail(act) {
   state.currentActivity = act;
 
-  // Set gambar, tag, judul, dan deskripsi lengkap
-  document.getElementById('detail-img').src = `/static/img/activities/${act.image || 'park'}.jpg`;
-  document.getElementById('detail-mood-tag').textContent = act.badge_mood || 'Cocok untuk Mood';
-  document.getElementById('detail-time-tag').textContent = act.duration || '15 mnt';
+  const imgFile = act.image || 'calm_breathing.svg';
+  document.getElementById('detail-img').src = `/static/img/activities/${imgFile}`;
+  document.getElementById('detail-mood-tag').textContent = act.badge_mood || 'Jurnal CBT';
+  document.getElementById('detail-time-tag').textContent = act.duration || '10 mnt';
   document.getElementById('detail-title').textContent = act.title;
   document.getElementById('detail-desc').textContent = act.full_desc || act.short_desc;
 
-  // Set teks konfirmasi selesai
   if (act.conclusion_text) {
     document.getElementById('complete-title').textContent = act.conclusion_text;
   }
@@ -743,7 +966,6 @@ function openActivityDetail(act) {
     document.getElementById('complete-sub').textContent = act.conclusion_sub;
   }
 
-  // Render Langkah Bertahap
   const stepsContainer = document.getElementById('detail-steps-container');
   stepsContainer.innerHTML = '';
 
@@ -761,16 +983,10 @@ function openActivityDetail(act) {
     stepsContainer.appendChild(item);
   });
 
-  // Setup Timer
-  initTimer(act.timer_seconds || 900);
-
-  // Buka View Detail
+  initTimer(act.timer_seconds || 600);
   switchView('detail');
 }
 
-/**
- * Inisialisasi hitungan timer kegiatan
- */
 function initTimer(totalSeconds) {
   clearInterval(state.timerInterval);
   state.timerRemaining = totalSeconds;
@@ -783,18 +999,13 @@ function initTimer(totalSeconds) {
   if (icon) icon.innerHTML = '<polygon points="5 3 19 12 5 21 5 3"></polygon>';
 }
 
-/**
- * Toggle Mulai / Jeda Timer
- */
 function toggleTimer() {
   if (state.timerRunning) {
-    // Jeda timer
     clearInterval(state.timerInterval);
     state.timerRunning = false;
     document.getElementById('timer-btn-text').textContent = 'Lanjutkan';
     document.getElementById('timer-icon').innerHTML = '<polygon points="5 3 19 12 5 21 5 3"></polygon>';
   } else {
-    // Mulai timer
     state.timerRunning = true;
     document.getElementById('timer-btn-text').textContent = 'Jeda Timer';
     document.getElementById('timer-icon').innerHTML = '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>';
@@ -807,26 +1018,20 @@ function toggleTimer() {
         clearInterval(state.timerInterval);
         state.timerRunning = false;
         alert('Waktu sesi kegiatan telah selesai! Tubuh dan pikiranmu kini lebih rileks.');
-        initTimer(state.currentActivity ? state.currentActivity.timer_seconds || 900 : 900);
+        initTimer(state.currentActivity ? state.currentActivity.timer_seconds || 600 : 600);
       }
     }, 1000);
   }
 }
 
-/**
- * Reset Timer ke durasi awal kegiatan
- */
 function resetTimer() {
   if (state.currentActivity) {
-    initTimer(state.currentActivity.timer_seconds || 900);
+    initTimer(state.currentActivity.timer_seconds || 600);
   } else {
-    initTimer(900);
+    initTimer(600);
   }
 }
 
-/**
- * Memperbarui tampilan MM:SS pada timer
- */
 function updateTimerDisplay() {
   const mins = Math.floor(state.timerRemaining / 60);
   const secs = state.timerRemaining % 60;
@@ -834,17 +1039,11 @@ function updateTimerDisplay() {
   document.getElementById('timer-display').textContent = formatted;
 }
 
-/**
- * Menandai kegiatan selesai
- */
 function markActivityComplete() {
   alert('Kegiatan telah ditandai selesai! Mari cek perubahan ekspresi wajahmu.');
   switchView('scan');
 }
 
-/**
- * Menampilkan / menyembunyikan overlay loading
- */
 function showLoading(show) {
   const el = document.getElementById('loading-overlay');
   if (el) el.style.display = show ? 'flex' : 'none';

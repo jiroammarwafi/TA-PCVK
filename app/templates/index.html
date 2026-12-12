@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Selaras — Kenali mood-mu lewat ekspresi wajah</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=20261208b">
+  <link rel="stylesheet" href="/static/css/style.css?v=20261212b">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
@@ -47,35 +47,44 @@
   <main class="main-container">
 
     <!-- ======================================================================
-         VIEW 1: Scan Wajah & Analisis Mood
+         VIEW 1: Scan Wajah & Deteksi Emosi Real-Time
          ====================================================================== -->
     <section class="view-section active" id="view-scan">
       <div class="scan-layout">
-        
-        <!-- Kolom Kiri: Kamera & Pemindai -->
+
+        <!-- Kolom Kiri: Kamera & Pemindai Real-Time -->
         <div class="scan-left">
           <h1 class="hero-heading">Kenali mood-mu<br>lewat ekspresi wajah</h1>
           <p class="hero-subheading">
-            Arahkan wajahmu ke dalam bingkai kamera. Selaras membaca ekspresi mikro secara
-            singkat untuk merekomendasikan kegiatan yang paling pas dengan kondisimu saat ini.
+            Arahkan wajahmu ke dalam bingkai kamera. Emosi terbaca secara langsung (real-time),
+            lalu tekan tombol <strong>Cekrek</strong> untuk menangkap ekspresimu dan mendapatkan rekomendasi kegiatan.
           </p>
 
           <div class="camera-card">
             <div class="camera-preview-wrapper" id="camera-wrapper">
               <!-- Live Video Feed -->
               <video id="webcam" class="camera-video" autoplay playsinline muted></video>
-              <!-- Preview canvas: frame ditampilkan apa adanya (tanpa mirror) -->
+              <!-- Preview canvas: frame ditampilkan apa adanya (tanpa mirror kecuali toggle aktif) -->
               <canvas id="webcam-preview" class="camera-video" style="display: none;"></canvas>
+              <!-- Overlay canvas untuk bounding box wajah + label real-time -->
+              <canvas id="face-overlay-canvas" class="face-overlay-canvas"></canvas>
               <!-- Snapshot Canvas (Hidden) -->
               <canvas id="snapshot-canvas" style="display: none;"></canvas>
+              <!-- Efek Flash saat Cekrek -->
+              <div id="shutter-flash" class="shutter-flash"></div>
               <!-- Fallback / Static Sample Image Preview -->
               <img id="sample-preview" class="camera-img" style="display: none;" alt="Preview Wajah">
-
               <!-- Pratinjau foto yang diunggah pengguna -->
               <img id="upload-preview" class="camera-img" style="display: none;" alt="Foto terpilih">
 
+              <!-- Pill Status Emosi Real-Time di sudut kiri atas kamera -->
+              <div class="live-emotion-pill" id="live-emotion-pill">
+                <span class="live-pulse-dot" id="live-pulse-dot"></span>
+                <span id="live-pill-text">Menyiapkan kamera...</span>
+              </div>
+
               <!-- Face Guide Oval -->
-              <div class="face-oval-guide">
+              <div class="face-oval-guide" id="face-oval-guide">
                 <span>Posisi Wajah Sejajar</span>
               </div>
 
@@ -106,13 +115,30 @@
               </button>
             </div>
 
+            <!-- Panel Pembacaan Emosi Real-Time (di bawah preview) -->
+            <div class="live-emotion-panel" id="live-emotion-panel">
+              <div class="live-panel-header">
+                <div class="live-panel-main">
+                  <span class="live-panel-label">Emosi Terdeteksi (Real-Time)</span>
+                  <div class="live-panel-value-row">
+                    <span class="live-emotion-name" id="live-emotion-name">Menunggu wajah...</span>
+                    <span class="live-emotion-conf" id="live-emotion-conf"></span>
+                  </div>
+                </div>
+                <span class="live-model-tag">Model CK+ (7 Kelas)</span>
+              </div>
+              <div class="live-top-bars" id="live-top-bars">
+                <span class="live-waiting-hint">Posisikan wajah di depan kamera untuk melihat pembacaan emosi secara langsung.</span>
+              </div>
+            </div>
+
             <div class="camera-actions">
-              <button class="btn-primary" id="btn-scan" onclick="captureAndAnalyze()">
+              <button class="btn-primary btn-cekrek" id="btn-scan" onclick="captureAndAnalyze()">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
                   <circle cx="12" cy="13" r="4"></circle>
                 </svg>
-                Mulai Analisis Mood
+                <span id="btn-scan-text">Cekrek & Lihat Rekomendasi</span>
               </button>
 
               <button class="btn-secondary" onclick="loadExampleResult()">
@@ -146,7 +172,7 @@
         <div class="scan-right">
           <div class="tips-card">
             <h3 class="tips-title">Agar hasil analisis akurat</h3>
-            <p class="tips-subtitle">Cukup luangkan waktu sekitar 3 detik sebelum menekan tombol scan.</p>
+            <p class="tips-subtitle">Amati emosi yang terbaca secara real-time, lalu klik Cekrek saat ekspresimu sudah pas.</p>
 
             <div class="tips-list">
               <div class="tip-item">
@@ -192,8 +218,8 @@
                   </svg>
                 </div>
                 <div class="tip-content">
-                  <h4>Tampilkan ekspresi alami</h4>
-                  <p>Tidak perlu tersenyum paksa—biarkan wajahmu rileks sesuai perasaan saat ini.</p>
+                  <h4>Tekan Cekrek untuk rekomendasi</h4>
+                  <p>Setelah ekspresimu terbaca di kamera, tekan tombol Cekrek untuk memunculkan kegiatan yang cocok.</p>
                 </div>
               </div>
             </div>
@@ -210,15 +236,32 @@
       <!-- Header Hasil Mood & Bar Emosi -->
       <div class="results-header-card">
         <div class="results-left">
-          <div class="mood-badge" id="res-mood-badge">
-            <span class="status-dot" style="background:#b91c1c;"></span>
-            <span id="res-mood-badge-text">Mood Terdeteksi: Marah • 91%</span>
+          <div class="results-mood-top">
+            <div class="captured-thumb-box" id="captured-thumb-box" style="display: none;">
+              <img id="captured-thumb-img" src="" alt="Hasil Cekrek Wajah">
+              <span>Foto Cekrek</span>
+            </div>
+            <div>
+              <div class="mood-badge" id="res-mood-badge">
+                <span class="status-dot" id="res-mood-dot" style="background:#b91c1c;"></span>
+                <span id="res-mood-badge-text">Mood Terdeteksi: Marah • 91%</span>
+              </div>
+              <h2 class="mood-title" id="res-mood-title">Sedang Merasa Marah</h2>
+            </div>
           </div>
-          <h2 class="mood-title" id="res-mood-title">Sedang Merasa Marah</h2>
+
           <p class="mood-desc" id="res-mood-desc">
             Wajahmu menunjukkan ketegangan di bagian alis dan rahang. Ambil jeda sebentar
             untuk menenangkan pikiran sebelum lanjut beraktivitas atau berdiskusi.
           </p>
+
+          <div class="rule-info-pill" id="res-rule-pill" style="display: none;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+            </svg>
+            <span id="res-rule-text"></span>
+          </div>
+
           <button class="btn-primary" onclick="switchView('scan')">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M23 4v6h-6"></path>
@@ -241,10 +284,12 @@
       <!-- Section Rekomendasi Kegiatan -->
       <div class="recommendations-section">
         <h3 class="recommendations-title">Rekomendasi kegiatan untukmu</h3>
-        <p class="recommendations-subtitle">Dipilih khusus untuk memulihkan energi ringan di sela aktivitas kampus atau kerja.</p>
+        <p class="recommendations-subtitle" id="recommendations-subtitle">
+          Disusun dengan rule-based recommendation berdasarkan strategi regulasi emosi CBT (Silva et al., 2025).
+        </p>
 
         <div class="activities-grid" id="activities-grid-container">
-          <!-- 4 Card Kegiatan diisi dinamis oleh JavaScript -->
+          <!-- Kartu Kegiatan diisi dinamis oleh JavaScript -->
         </div>
       </div>
     </section>
@@ -264,24 +309,23 @@
       <div class="detail-layout">
         <!-- Kolom Kiri: Foto, Deskripsi, & Timer Interaktif -->
         <div class="detail-main-card">
-          <img id="detail-img" class="detail-hero-img" src="/static/img/activities/park.jpg" alt="Detail Kegiatan">
-          
+          <img id="detail-img" class="detail-hero-img" src="/static/img/activities/anger_trigger.svg" alt="Detail Kegiatan">
+
           <div class="detail-tags">
-            <span class="detail-tag-mood" id="detail-mood-tag">Cocok untuk Mood: Marah</span>
-            <span class="detail-tag-time" id="detail-time-tag">15 mnt</span>
+            <span class="detail-tag-mood" id="detail-mood-tag">Jurnal CBT • Anger</span>
+            <span class="detail-tag-time" id="detail-time-tag">10 mnt</span>
           </div>
 
-          <h2 class="detail-title" id="detail-title">Jalan Santai Tanpa Ponsel</h2>
+          <h2 class="detail-title" id="detail-title">Kenali Pemicu Saat Marah</h2>
           <p class="detail-desc" id="detail-desc">
-            Saat merasa marah atau tegang, menjauh sejenak dari layar dan berjalan di ruang
-            terbuka membantu menurunkan ketegangan fisik serta memberi ruang bagi pikiran untuk lebih tenang.
+            Eksplorasi situasi pencetus amarah dan tanda fisik di tubuh.
           </p>
 
           <!-- Kotak Timer Sesi Kegiatan -->
           <div class="timer-box">
             <div class="timer-left">
               <span class="timer-label">Timer Sesi Kegiatan</span>
-              <span class="timer-display" id="timer-display">15:00</span>
+              <span class="timer-display" id="timer-display">10:00</span>
             </div>
             <div class="timer-controls">
               <button class="btn-primary" id="btn-timer-toggle" onclick="toggleTimer()">
@@ -300,7 +344,7 @@
           <!-- Langkah Singkat -->
           <div class="steps-card">
             <h3 class="steps-title">Langkah Singkat</h3>
-            <p class="steps-sub">Ikuti panduan ringan berikut agar jeda terasa efektif.</p>
+            <p class="steps-sub">Ikuti panduan ringan berikut agar sesi regulasi emosi terasa efektif.</p>
 
             <div class="steps-timeline" id="detail-steps-container">
               <!-- Langkah bertahap diisi oleh JavaScript -->
@@ -309,7 +353,7 @@
 
           <!-- Card Selesai & Scan Ulang -->
           <div class="complete-card">
-            <h4 class="complete-title" id="complete-title">Sudah selesai berjalan?</h4>
+            <h4 class="complete-title" id="complete-title">Sudah selesai menjalankan kegiatan?</h4>
             <p class="complete-desc" id="complete-sub">
               Tandai kegiatan selesai lalu cek ulang ekspresi wajahmu untuk melihat perubahan mood.
             </p>
@@ -328,7 +372,7 @@
 
   <!-- Footer -->
   <footer class="footer">
-    <span>Selaras — Pendamping analisis mood & rekomendasi kegiatan harian.</span>
+    <span>Selaras — Pendamping analisis mood & rekomendasi kegiatan regulasi emosi (CK+ & CBT).</span>
     <span>Privasi Terjaga • Pemrosesan Lokal</span>
   </footer>
 
@@ -336,9 +380,9 @@
   <div class="loading-overlay" id="loading-overlay">
     <div class="loading-spinner"></div>
     <div style="font-weight: 600; color: #1e293b;" id="loading-text">Menganalisis ekspresi wajah...</div>
-    <div style="font-size: 12px; color: #64748b;">Mengekstrak SWT-PHOG dan klasifikasi LS-SVM</div>
+    <div style="font-size: 12px; color: #64748b;">Mengekstrak SWT-PHOG dan klasifikasi LS-SVM (CK+)</div>
   </div>
 
-  <script src="/static/js/app.js?v=20261208b"></script>
+  <script src="/static/js/app.js?v=20261212b"></script>
 </body>
 </html>

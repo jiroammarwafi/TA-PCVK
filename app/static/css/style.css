@@ -924,6 +924,240 @@ body {
   to { transform: rotate(360deg); }
 }
 
+/* ==========================================================================
+   Overlay Real-Time & Efek Cekrek pada Preview Kamera
+   ========================================================================== */
+.face-overlay-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.shutter-flash {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 10;
+  transition: opacity 0.18s ease-out;
+}
+
+.shutter-flash.active {
+  opacity: 0.85;
+  transition: none;
+}
+
+.live-emotion-pill {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.78);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  transition: background-color 0.2s ease;
+}
+
+.live-emotion-pill.detected {
+  background: rgba(10, 79, 62, 0.88);
+  border-color: rgba(134, 239, 172, 0.45);
+}
+
+.live-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.live-emotion-pill.detected .live-pulse-dot {
+  background-color: #4ade80;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.28);
+}
+
+.face-oval-guide.face-locked {
+  border-color: rgba(74, 222, 128, 0.85);
+}
+
+/* Panel Pembacaan Emosi Real-Time di bawah Preview */
+.live-emotion-panel {
+  margin-top: 14px;
+  background-color: #f6faf7;
+  border: 1px solid #e2ede6;
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+}
+
+.live-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.live-panel-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-secondary);
+}
+
+.live-panel-value-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.live-emotion-name {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--brand-green);
+}
+
+.live-emotion-conf {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f766e;
+  background: #dcfce7;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+}
+
+.live-emotion-conf:empty {
+  display: none;
+}
+
+.live-model-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.live-top-bars {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.live-waiting-hint {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.live-mini-bar {
+  background: #ffffff;
+  border: 1px solid #e6eee9;
+  border-radius: var(--radius-sm);
+  padding: 6px 9px;
+}
+
+.live-mini-bar-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  margin-bottom: 4px;
+  color: #334155;
+}
+
+.live-mini-bar-track {
+  width: 100%;
+  height: 5px;
+  background: #e2e8f0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.live-mini-bar-fill {
+  height: 100%;
+  background: #0d9488;
+  border-radius: 3px;
+  transition: width 0.25s ease;
+}
+
+.live-mini-bar-fill.top {
+  background: var(--brand-green);
+}
+
+/* Hasil Capture Thumbnail + Rule Pill di View 2 */
+.results-mood-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.captured-thumb-box {
+  width: 84px;
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.captured-thumb-box img {
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  border: 2px solid #d1e7dd;
+  display: block;
+}
+
+.captured-thumb-box span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 4px;
+  font-weight: 500;
+}
+
+.rule-info-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #124d3a;
+  background: #eaf5ef;
+  border: 1px solid #cbe5d6;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 18px;
+}
+
+.activity-journal-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: #0f766e;
+  background: #e6f6f2;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  display: inline-block;
+  margin-bottom: 8px;
+  align-self: flex-start;
+}
+
 /* Responsiveness */
 @media (max-width: 868px) {
   .scan-layout, .results-header-card, .detail-layout {
@@ -933,6 +1167,9 @@ body {
     margin-top: 0;
   }
   .activities-grid {
+    grid-template-columns: 1fr;
+  }
+  .live-top-bars {
     grid-template-columns: 1fr;
   }
 }
