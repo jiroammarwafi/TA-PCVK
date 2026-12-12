@@ -103,6 +103,7 @@ def run_lssvm_multiclass_evaluation(
     sigma_vals = gs_cfg.get("sigma_values", [0.2, 0.5, 1.0, 2.0, 5.0])
     internal_splits = gs_cfg.get("internal_cv_splits", 3)
 
+    # TAHAP 1 — Membagi Data (5-Fold Stratified Cross-Validation, 80% Train | 20% Test)
     skf = StratifiedKFold(
         n_splits=n_splits, shuffle=shuffle, random_state=random_state
     )
@@ -116,14 +117,14 @@ def run_lssvm_multiclass_evaluation(
         X_tr_raw, X_val_raw = X[train_idx], X[val_idx]
         y_tr, y_val = y[train_idx], y[val_idx]
 
-        # 1. Reduksi dimensi LDA (fit HANYA pada fold training)
+        # TAHAP 2 — Reduksi Dimensi LDA (680-D -> 6-D, fit HANYA pada fold training)
         lda = LinearDiscriminantAnalysis(
             solver=lda_solver, n_components=lda_components
         )
         X_tr = lda.fit_transform(X_tr_raw, y_tr)
         X_val = lda.transform(X_val_raw)
 
-        # 2. Grid Search hyperparameter (gamma, sigma) pada fold training
+        # TAHAP 4 (Versi Minggu 13: Grid Search) — sebelum diganti Jaya di Minggu 14
         b_gamma, b_sigma, b_val_acc = grid_search_lssvm(
             X_tr,
             y_tr,
@@ -136,16 +137,16 @@ def run_lssvm_multiclass_evaluation(
             {"gamma": b_gamma, "sigma": b_sigma, "inner_cv_acc": b_val_acc}
         )
 
-        # 3. Scaling pada fold train dan transformasi ke fold val (mencegah data leakage)
+        # TAHAP 3 — Standarisasi fitur LDA (fit hanya pada fold train, cegah data leakage)
         sc_outer = StandardScaler()
         X_tr_s = sc_outer.fit_transform(X_tr)
         X_val_s = sc_outer.transform(X_val)
 
-        # Latih model final pada seluruh data train fold dengan parameter terbaik
+        # TAHAP 5 — Latih OvO LS-SVM (21 model biner) pada 80% data latih
         clf = OneVsOneLSSVMClassifier(gamma=b_gamma, sigma=b_sigma, kernel="rbf")
         clf.fit(X_tr_s, y_tr)
 
-        # 4. Evaluasi pada test/validation fold
+        # TAHAP 6 — Uji pada 20% data uji (validation fold)
         y_pred = clf.predict(X_val_s)
         acc = float(accuracy_score(y_val, y_pred))
         fold_accuracies.append(acc)

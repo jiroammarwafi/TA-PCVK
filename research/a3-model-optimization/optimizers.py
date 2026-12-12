@@ -91,14 +91,15 @@ class JayaOptimizer:
         lows = self.bounds[:, 0]
         highs = self.bounds[:, 1]
 
-        # 1. Inisialisasi populasi acak dalam batas
+        # TAHAP 4 — Inti Algoritma Optimasi Jaya (Parameterless Metaheuristic)
+        # 1. Inisialisasi populasi acak kandidat (log2 C, log2 sigma) dalam batas [-5, 5]
         pop = rng.uniform(lows, highs, size=(self.pop_size, self.dim))
         fitness = np.array([objective_func(ind) for ind in pop], dtype=np.float64)
 
         history: List[float] = []
 
         for it in range(self.max_iter):
-            # Identifikasi solusi terbaik dan terburuk
+            # Identifikasi kandidat terbaik (P_Best) dan terburuk (P_Worst) pada iterasi ini
             if self.maximize:
                 best_idx = int(np.argmax(fitness))
                 worst_idx = int(np.argmin(fitness))
@@ -110,7 +111,7 @@ class JayaOptimizer:
             worst_sol = pop[worst_idx].copy()
             history.append(float(fitness[best_idx]))
 
-            # Update setiap individu (Persamaan 5 & 6)
+            # Update posisi setiap kandidat mendekati P_Best dan menjauhi P_Worst (Persamaan 5 & 6)
             for i in range(self.pop_size):
                 r1 = rng.uniform(0.0, 1.0, size=self.dim)
                 r2 = rng.uniform(0.0, 1.0, size=self.dim)
